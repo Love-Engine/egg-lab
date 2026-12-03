@@ -158,15 +158,16 @@ const V = {
     <div class="row small"><div class="grow">Time <b id="sp-t">${G.t.toFixed(1)}</b> s</div><div class="grow">Gone <b id="sp-x">${Math.round(G.x)}</b> of ${COURSE} m</div><div class="grow">${best ? `Best <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${G.end ? `<button class="btn" data-act="spoon">Again</button>` : `<div id="spad"><i></i><span>walk faster ↑ · tilt ← →</span></div>`}
     <div class="note small"><b>The physics, small:</b> the egg slides in a spoon bowl 5 cm across and goes over the rim at 35° (both assumed). Walking shakes your hand twice a step, faster walking shakes it harder, and anything you bump into jolts it. To save it, raise the side it's rolling toward.</div>`; },
-  hold() { const best = S.holdBest || 0;
+  hold() { HB = SPOONS[S.spoonKind || 'tbsp']; const bests = S.holdBests || {}, best = bests[S.spoonKind || 'tbsp'] || 0;
     return `${top('sim', 'Your phone is the spoon')}<h1>${H.end ? `Dropped it after ${H.t.toFixed(1)} s.` : H.on ? 'Keep it in the spoon' : 'Hold the egg'}</h1>
     <p class="soft small">${H.end ? (H.t >= best && H.t > 0 ? 'Your longest yet!' : `Your longest is ${best.toFixed(1)} s.`) + ' ' + H.why
       : H.on ? (H.src === 'touch' ? H.note || 'Drag to tip the spoon.' : '') : 'Hold your phone flat, screen up, like a spoon with an egg in it. Every tilt and bump of your hand reaches the egg. Then do what the screen asks.'}</p>
+    ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${Object.entries(SPOONS).map(([k, v]) => `<button aria-pressed="${(S.spoonKind || 'tbsp') === k}" data-spoonkind="${k}">${v.name}${k === 'tbsp' ? ' (the real race)' : ' (easy)'}</button>`).join('')}</div>`}
     <div id="hprompt" class="mid" style="min-height:36px;text-align:center">${H.on && !H.end ? esc(H.prompt) : ''}</div>
     <canvas id="holdc" width="600" height="720"></canvas>
     <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${H.on && !H.end ? '' : `<button class="btn" data-act="holdgo" style="background:var(--e)">${H.end ? 'Again' : 'Start'}</button>`}
-    <div class="note small"><b>The physics, small:</b> the egg slides in a big serving-spoon bowl, curved like a 5 cm ball, and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon (all assumed). Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
+    <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
   history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
     ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
 
@@ -243,7 +244,11 @@ function simBatch(N) { const out = []; for (let k = 0; k < N; k++) { const e = n
 let SE = null;
 // ---- your phone is the spoon: the motion sensor's acceleration (gravity included) is exactly the push an egg in a spoon feels.
 // egg in a bowl, device frame (x right, y up the screen): p'' = -f_xy - f_z p / L - c p'. ASSUMED: L 5 cm, rim 2.5 x 3.5 cm, damping 2.5/s.
-const HB = { L: 0.05, ax: 0.025, ay: 0.035, c: 2.5 };
+// two spoons. The tablespoon is the real race: its bowl is smaller than the egg, so the egg perches on the rim, holds itself centred only weakly
+// (a long pendulum, 6 cm) and rolls off after 1.5 cm sideways or 2 cm along: about a 15 degree tip. Damping 3.5/s: the raw egg's sloshing inside slows its rocking. The serving spoon holds the egg inside it. All ASSUMED.
+const SPOONS = { tbsp: { name: 'Tablespoon', L: 0.06, ax: 0.015, ay: 0.02, c: 3.5, bx: 0.021, by: 0.03, zr: 0.006, lift: 0.009, sc: 6000, hw: 0.0055, cy: 420 },
+  serving: { name: 'Serving spoon', L: 0.05, ax: 0.025, ay: 0.035, c: 2.5, bx: 0.047, by: 0.0635, zr: 0.013, lift: 0, sc: 4300, hw: 0.012, cy: 290 } };
+let HB = SPOONS.tbsp;
 const ASKS = ['Turn around slowly', 'Walk to the door and back', 'Stand up, or sit down', 'Take five steps', 'Look behind you', 'Walk to another room', 'Wave hello with your other hand', 'Crouch down and back up', 'Turn around, quickly this time', 'Walk in a little circle'];
 let H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false };
 function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return; H.got = true; if (H.src !== 'motion') return;
@@ -251,7 +256,7 @@ function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a
   if (ang === 90) [x, y] = [-y, x]; else if (ang === -90 || ang === 270) [x, y] = [y, -x]; else if (ang === 180) [x, y] = [-x, -y];
   if (H.flip == null && Math.abs(z) > 4) H.flip = z < 0 ? -1 : 1; const k = H.flip || 1; // older iPhones report these the other way round
   H.f = [0.5 * H.f[0] + 0.5 * k * x, 0.5 * H.f[1] + 0.5 * k * y, 0.5 * H.f[2] + 0.5 * k * z]; }
-async function holdStart() { H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
+async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
   try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') H.denied = true; } } catch (e) { H.denied = true; } // if the phone still sends motion, use it; the check below falls back to touch if it doesn't
   if (!window.DeviceMotionEvent) { H.src = 'touch'; H.note = 'No motion sensor here, so drag to tip the spoon instead.'; }
   window.removeEventListener('devicemotion', holdMotion); window.addEventListener('devicemotion', holdMotion);
@@ -262,17 +267,17 @@ function holdStep(dt) { const [fx, fy, fz] = H.f, ax = -fx - fz * H.p[0] / HB.L 
   const r = Math.hypot(H.p[0] / HB.ax, H.p[1] / HB.ay);
   if (r > 0.85 && H.t - H.rimT > 0.35) { H.rimT = H.t; try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
   if (r > 1 || fz < 2) { H.end = true; H.fall = 0; H.why = fz < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
-    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} if (H.t > (S.holdBest || 0)) S.holdBest = H.t; save(); }
+    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} const kb = S.holdBests || (S.holdBests = {}), kk = S.spoonKind || 'tbsp'; if (H.t > (kb[kk] || 0)) kb[kk] = H.t; save(); }
   if (H.t > H.nextAsk) { H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
-function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, sc = 4300, cx = 300, cy = 290;
+function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, sc = HB.sc, cx = 300, cy = HB.cy;
   // a camera above and in front of the spoon, looking down at 55 degrees: the bowl shows its depth, the egg its height and its shadow
   const el = 42 * Math.PI / 180, se = Math.sin(el), ce = Math.cos(el), P = (x, y, z) => [cx + x * sc, cy - (y * se + z * ce) * sc];
-  const zb = (x, y) => (x * x + y * y) / (2 * HB.L), bx = HB.ax + 0.022, by = HB.ay + 0.0285, zr = 0.013, th = 0.004;
+  const zb = (x, y) => (x * x + y * y) / (2 * HB.L), bx = HB.bx, by = HB.by, zr = HB.zr, th = 0.004;
   const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
   const bg = g.createLinearGradient(0, 0, 0, Hh); bg.addColorStop(0, dark ? '#262b33' : '#f3f5f7'); bg.addColorStop(1, dark ? '#15181d' : '#d9dee3'); g.fillStyle = bg; g.fillRect(0, 0, W, Hh);
   const ell = (z, kx, ky) => { const c = P(0, 0, z); g.beginPath(); g.ellipse(c[0], c[1], bx * kx * sc, by * ky * se * sc, 0, 0, 7); };
   // the handle comes toward you and rises a little, like a real spoon's
-  const h0 = P(-0.012, -by + 0.004, zr), h1 = P(0.012, -by + 0.004, zr), h2 = P(0.02, -by - 0.12, zr + 0.03), h3 = P(-0.02, -by - 0.12, zr + 0.03);
+  const hw = HB.hw, h0 = P(-hw, -by + 0.004, zr), h1 = P(hw, -by + 0.004, zr), h2 = P(hw * 1.6, -by - 0.12, zr + 0.03), h3 = P(-hw * 1.6, -by - 0.12, zr + 0.03);
   const hg = g.createLinearGradient(h0[0], 0, h1[0], 0); hg.addColorStop(0, '#7f868e'); hg.addColorStop(0.5, '#d7dce1'); hg.addColorStop(1, '#8b9299');
   g.fillStyle = hg; g.beginPath(); g.moveTo(...h0); g.lineTo(...h1); g.lineTo(...h2); g.lineTo(...h3); g.fill();
   // the spoon's back shows under the rim at the front, then the soft shadow on the table far below
@@ -289,7 +294,7 @@ function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) retu
   // (spoon drawn)
   // the egg: lying on its side, sitting on the bowl's surface wherever it has slid to
   let x = H.p[0], y = H.p[1], k = 1, al = 1; if (H.end) { const T = Math.min(1, H.fall || 0); x += H.v[0] * 0.25 * T; y += H.v[1] * 0.25 * T; k = 1 - 0.5 * T; al = 1 - T; }
-  const zs = Math.min(zr + 0.01, zb(x, y)) - (H.end ? 0.08 * Math.min(1, H.fall || 0) ** 2 : 0), a = 0.0285, b = 0.022, c = 0.021;
+  const zs = Math.min(zr + 0.01, zb(x, y)) + HB.lift - (H.end ? 0.08 * Math.min(1, H.fall || 0) ** 2 : 0), a = 0.0285, b = 0.022, c = 0.021;
   const sp = P(x + 0.005, y - 0.003, zb(x, y)), sr = Math.max(b, a * se) * sc * k; const sg = g.createRadialGradient(sp[0], sp[1], 2, sp[0], sp[1], sr);
   sg.addColorStop(0, 'rgba(25,30,36,.45)'); sg.addColorStop(1, 'rgba(25,30,36,0)'); g.globalAlpha = al; g.fillStyle = sg; g.beginPath(); g.ellipse(sp[0], sp[1], b * sc * k, a * se * sc * k, 0, 0, 7); g.fill();
   const ec = P(x, y, zs + c), ry = Math.hypot(a * se, c * ce) * sc * k, rx = b * sc * k, rot = Math.max(-0.5, Math.min(0.5, H.v[0] * 2));
@@ -426,6 +431,7 @@ function bind() {
     if (d.surprise) { S.surprise = d.surprise; if (runs.length) runs[runs.length - 1].surprise = d.surprise; save(); return render(); }
     if (d.dropguess) { S.dropGuess = d.dropguess.replace(' survives', ''); save(); return render(); }
     if (d.drop) { S.drop = d.drop; if (runs.length) runs[runs.length - 1].drop = S.dropGuess + ' → ' + d.drop; save(); return render(); }
+    if (d.spoonkind) { S.spoonKind = d.spoonkind; HB = SPOONS[d.spoonkind]; save(); return render(); }
     if (d.method) { S.method = d.method; save(); return render(); }
     switch (d.act) {
       case 'start': S.end = null; S.n = 0; return go(S.lab === 'eng' ? 'epredict' : 'guess');
