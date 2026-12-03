@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 8 (2026-12-03 14:15)';
+export const VERSION = 'one-system egg, build 9 (2026-12-03 14:25)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -32,6 +32,8 @@ export const P = {
   leakW: 0.0005,        /* a torn spot still leaks through the crack over it when the plates close back: the width it leaks through, m (ASSUMED) */
   cd: 0.6,              /* discharge coefficient of the opening (ASSUMED, a sharp-edged hole) */
   rebound: 0.05,        /* a raw egg barely leaves the floor after landing: the whole egg's upward speed is held under this share of its landing speed for 0.3 s (ASSUMED; a guard, as the solver can turn the liquid's fall into a jump) */
+  impactIters: 2,
+  volSoft: 0,           /* the shell, membrane and air pocket give a little, so the liquid's push builds over a few ms rather than in one step (ASSUMED) */
   shellDamp: 20,        /* the shell's own damping once empty: friction in the torn, peeled membrane holding the pieces (ASSUMED) */
   slosh: 60,            /* how fast the liquid's own motion inside dies away, per second: a raw egg barely rebounds and soon stops rolling (ASSUMED) */
   /* the white is not a plain liquid. Measured: fresh whole egg white is a power-law fluid, stress = k * rate^n with n = 0.31, k = 2.1 Pa s^n at 20 C,
@@ -231,7 +233,7 @@ export function createEggSystem(container) {
     mx /= mt; my /= mt; mz /= mt; pl.idx.forEach((i, k) => { pl.q[k * 3] = E.r[i * 3] - mx; pl.q[k * 3 + 1] = E.r[i * 3 + 1] - my; pl.q[k * 3 + 2] = E.r[i * 3 + 2] - mz; }); }
 
   function start(o = {}) {
-    const seed = o.seed || (Date.now() & 0xffffff), R = rnd(seed), hgt = o.h || 1, endFirst = o.endFirst !== undefined ? o.endFirst : R() < 0.5;
+    const seed = o.seed || (Date.now() & 0xffffff), R = rnd(seed), hgt = o.h || 1, coin = R(), endFirst = o.endFirst !== undefined ? o.endFirst : coin < 0.5; /* the coin is always drawn, so a replay given the landing builds the same egg */
     h.fill(0); hk.fill(0); const ph = [R() * 6.28, R() * 6.28, R() * 6.28, R() * 6.28];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { stopK[j * N + i] = 0.0024 + 0.0004 * Math.sin(i * 0.2 + ph[0]) * Math.cos(j * 0.23 + ph[1]); /* only where its edge meets dry floor; the mound is its own rheology now */
       stop[j * N + i] = 0.0024 + 0.0011 * (Math.sin(i * 0.31 + ph[0]) * Math.cos(j * 0.27 + ph[1]) + 0.6 * Math.sin((i + j) * 0.53 + ph[2]) * Math.sin((i - j) * 0.41 + ph[3])) + 0.0009 * Math.sin(i * 1.3 + ph[1] * 3) * Math.sin(j * 1.1 + ph[2] * 3); }
@@ -312,7 +314,7 @@ export function createEggSystem(container) {
     const rot = E.plates[0].rot; E.q0 = rot.clone(); E.plates = plateIdx.filter((a) => a.length).map((a) => makePlate(E, a));
     E.plateOf = new Int32Array(n); E.plates.forEach((pl, k) => { for (const i of pl.idx) E.plateOf[i] = k; });
     E.rn = new Float64Array(n * 3); for (let i = 0; i < n; i++) { const o = newOrig[i], rx = M.rest[o * 3], ry = M.rest[o * 3 + 1], rz = M.rest[o * 3 + 2], gx = rx / (EGG_B * EGG_B), gy = ry / (EGG_L * EGG_L), gz = rz / (EGG_B * EGG_B), gl = Math.hypot(gx, gy, gz) || 1; E.rn[i * 3] = gx / gl; E.rn[i * 3 + 1] = gy / gl; E.rn[i * 3 + 2] = gz / gl; } /* the shell's outward direction at each point, at rest */
-    E.log.push({ t: +E.t.toFixed(4), event: 'crack', speed_m_s: +speed.toFixed(3), plates: E.plates.length, links: bonds.length });
+    E.crackT = E.t; E.log.push({ t: +E.t.toFixed(4), event: 'crack', speed_m_s: +speed.toFixed(3), plates: E.plates.length, links: bonds.length });
     buildMeshes();
   }
 
@@ -350,7 +352,7 @@ export function createEggSystem(container) {
     if (!E.sealed && C > 0) { E.pressure = 0; return; } /* once torn, air can come in: the liquid only pushes out, never pulls in */
     /* points the floor is holding up cannot move into it: they count as fixed here, as a solve of both at once would have them */
     const W = E.wc; let den = 0; for (let i = 0; i < n; i++) { const g0 = grad[i * 3] / 6, g1 = grad[i * 3 + 1] / 6, g2 = grad[i * 3 + 2] / 6; den += W[i] * (g0 * g0 + g1 * g1 + g2 * g2); }
-    let lam = -C / (den + 1e-30);
+    let lam = -C / (den * (1 + P.volSoft) + 1e-30); /* the push builds over a few steps, not all at once */
     /* once torn, squeezing it pushes liquid out of the opening as well as pushing the shell outward. Pressure p drives both: the shell moves by
        lam*den and liquid leaves at cd*A*sqrt(2p/rho)*hs, with p = lam/hs^2. Solving the two together (a quadratic in sqrt(lam)) means a big opening
        lets the pressure off and a pinhole holds it, as a real egg does */
@@ -396,7 +398,8 @@ export function createEggSystem(container) {
   function substep2(hs, already) { const x = E.x, v = E.v, p = E.p, n = E.n, Y = E.yolk;
     if (!already) { /* the crack replaced the particles mid-step: their previous places are where they were before this step's move */ for (let i = 0; i < n; i++) { p[i * 3] = x[i * 3] - v[i * 3] * hs; p[i * 3 + 1] = x[i * 3 + 1] - v[i * 3 + 1] * hs; p[i * 3 + 2] = x[i * 3 + 2] - v[i * 3 + 2] * hs; } }
     if (!E.wc || E.wc.length !== n) E.wc = new Float64Array(n); for (let i = 0; i < n; i++) E.wc[i] = x[i * 3 + 1] <= 1e-5 ? 0 : E.w[i];
-    for (let it = 0; it < 2; it++) { if (E.cracked) volumeConstraint(hs); if (E.bonds.length) bondsSolve(hs); if (!Y.burst) yolkContact(); floorContact(); shapeMatch(); floorContact(); }
+    const iters = E.cracked && E.t - E.crackT < 0.02 ? P.impactIters : 2; /* more passes through the moment of impact, when everything pulls hardest against everything else */
+    for (let it = 0; it < iters; it++) { if (E.cracked) volumeConstraint(hs); if (E.bonds.length) bondsSolve(hs); if (!Y.burst) yolkContact(); floorContact(); shapeMatch(); floorContact(); }
     for (let i = 0; i < n * 3; i++) v[i] = (x[i] - p[i]) / hs;
     /* a safety on the solver, not physics: nothing moves faster than the egg hit the floor (a large correction in one small step would otherwise fling a light piece) */
     const vcap = (E.cracked || E.touched) ? Math.max(1, E.impactSpeed + 0.5) : 1e9; for (let i = 0; i < n; i++) { const a = Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); if (a > vcap) { const f = vcap / a; v[i * 3] *= f; v[i * 3 + 1] *= f; v[i * 3 + 2] *= f; } }
@@ -434,7 +437,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
       for (let i = 0; i < n; i += 2) { const dx = x[i * 3] - Y.x.x, dy = x[i * 3 + 1] - Y.x.y, dz = x[i * 3 + 2] - Y.x.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > R2) continue; const d = Math.sqrt(d2) || 1; sx += dx / d; sy += Math.max(0, dy) / d; sz += dz / d; c++; }
       if (c === 0 || Math.hypot(sx, sy, sz) / c > 0.6) { Y.free = true; E.V0 = Math.max(0, E.liq); E.log.push({ t: +E.t.toFixed(4), event: 'yolk out' }); } } }
 
-  function step(dtFrame, forceNs) { if (!E) return; const hs = P.hStep; let ns; if (forceNs !== undefined) ns = forceNs; else { E.acc = (E.acc || 0) + dtFrame; ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs; }
+  function step(dtFrame, forceNs) { if (!E) return; const hs = P.hStep; let ns; if (forceNs !== undefined) ns = forceNs; else { E.acc = (E.acc || 0) + Math.max(0, dtFrame); /* the first frame can arrive with a time from before the tap */ ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs; }
     if (E.frames.length < 20000) E.frames.push(ns); /* how many physics steps each frame took: with the seed, enough to replay the exact drop */
     if (!ns) return; const dt = ns * hs; /* the time the physics actually moved this frame */
     if (!E.sleeping) for (let s = 0; s < ns; s++) { E.t += hs; substep(hs); }
