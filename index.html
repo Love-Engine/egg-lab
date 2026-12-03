@@ -158,16 +158,17 @@ const V = {
     <div class="row small"><div class="grow">Time <b id="sp-t">${G.t.toFixed(1)}</b> s</div><div class="grow">Gone <b id="sp-x">${Math.round(G.x)}</b> of ${COURSE} m</div><div class="grow">${best ? `Best <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${G.end ? `<button class="btn" data-act="spoon">Again</button>` : `<div id="spad"><i></i><span>walk faster ↑ · tilt ← →</span></div>`}
     <div class="note small"><b>The physics, small:</b> the egg slides in a spoon bowl 5 cm across and goes over the rim at 35° (both assumed). Walking shakes your hand twice a step, faster walking shakes it harder, and anything you bump into jolts it. To save it, raise the side it's rolling toward.</div>`; },
-  hold() { HB = SPOONS[S.spoonKind || 'tbsp']; const bests = S.holdBests || {}, best = bests[S.spoonKind || 'tbsp'] || 0;
+  hold() { HB = SPOONS[S.spoonKind || 'tbsp']; const bests = S.holdBests || {}, best = bests[(S.spoonKind || 'tbsp') + (S.eggKind === 'boiled' ? '-boiled' : '')] || 0;
     return `${top('sim', 'Your phone is the spoon')}<h1>${H.end ? `Dropped it after ${H.t.toFixed(1)} s.` : H.on ? 'Keep it in the spoon' : 'Hold the egg'}</h1>
     <p class="soft small">${H.end ? (H.t >= best && H.t > 0 ? 'Your longest yet!' : `Your longest is ${best.toFixed(1)} s.`) + ' ' + H.why
       : H.on ? (H.src === 'touch' ? H.note || 'Drag to tip the spoon.' : '') : 'Hold your phone flat, screen up, like a spoon with an egg in it. Every tilt and bump of your hand reaches the egg. Then do what the screen asks.'}</p>
     ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${Object.entries(SPOONS).map(([k, v]) => `<button aria-pressed="${(S.spoonKind || 'tbsp') === k}" data-spoonkind="${k}">${v.name}${k === 'tbsp' ? ' (the real race)' : ' (easy)'}</button>`).join('')}</div>`}
+    ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}</div>`}
     <div id="hprompt" class="mid" style="min-height:36px;text-align:center">${H.on && !H.end ? esc(H.prompt) : ''}</div>
     <canvas id="holdc" width="600" height="720"></canvas>
     <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${H.on && !H.end ? '' : `<button class="btn" data-act="holdgo" style="background:var(--e)">${H.end ? 'Again' : 'Start'}</button>`}
-    <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
+    <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). ${S.eggKind === 'boiled' ? 'A boiled egg is set solid, so all of it turns as it rolls, and that makes it slower to roll away.' : 'A raw egg is liquid inside, and the liquid takes about 5 seconds to start turning with the shell, so on a rocking spoon only the shell rolls: a raw egg gets away from you more readily than a boiled one.'} Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
   history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
     ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
 
@@ -249,6 +250,11 @@ let SE = null;
 const SPOONS = { tbsp: { name: 'Tablespoon', L: 0.06, ax: 0.015, ay: 0.02, c: 3.5, bx: 0.021, by: 0.03, zr: 0.006, lift: 0.009, sc: 6000, hw: 0.0055, cy: 420 },
   serving: { name: 'Serving spoon', L: 0.05, ax: 0.025, ay: 0.035, c: 2.5, bx: 0.047, by: 0.0635, zr: 0.013, lift: 0, sc: 4300, hw: 0.012, cy: 290 } };
 let HB = SPOONS.tbsp;
+// the egg rolls on the spoon, so how readily it moves depends on how much of it has to turn. Ported from the efficiency engine's fluid lag 2nd order:
+// a raw egg's liquid does not turn with its shell at once; it is dragged round over r^2 / (nu pi^2), nu from the engine's egg white (0.0116 Pa s,
+// 1134.1 kg/m3), about 5 s for a large egg. So a raw egg rocking twice a second turns little but its shell, and rolls more readily than a boiled one,
+// whose set insides turn with it. ASSUMED: 58 g, a tenth of it shell, radius 2.2 cm, the liquid turning like a solid ball (2/5 m r^2) when it turns.
+const EGG = (() => { const r = 0.022, m = 0.058, ms = 0.0058, nu = 0.0116 / 1134.1; return { r, m, Is: 2 / 3 * ms * r * r, Il: 0.4 * (m - ms) * r * r, tau: r * r / (nu * Math.PI * Math.PI) }; })();
 const ASKS = ['Turn around slowly', 'Walk to the door and back', 'Stand up, or sit down', 'Take five steps', 'Look behind you', 'Walk to another room', 'Wave hello with your other hand', 'Crouch down and back up', 'Turn around, quickly this time', 'Walk in a little circle'];
 let H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false };
 function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return; H.got = true; if (H.src !== 'motion') return;
@@ -256,18 +262,21 @@ function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a
   if (ang === 90) [x, y] = [-y, x]; else if (ang === -90 || ang === 270) [x, y] = [y, -x]; else if (ang === 180) [x, y] = [-x, -y];
   if (H.flip == null && Math.abs(z) > 4) H.flip = z < 0 ? -1 : 1; const k = H.flip || 1; // older iPhones report these the other way round
   H.f = [0.5 * H.f[0] + 0.5 * k * x, 0.5 * H.f[1] + 0.5 * k * y, 0.5 * H.f[2] + 0.5 * k * z]; }
-async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
+async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], wl: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
   try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') H.denied = true; } } catch (e) { H.denied = true; } // if the phone still sends motion, use it; the check below falls back to touch if it doesn't
   if (!window.DeviceMotionEvent) { H.src = 'touch'; H.note = 'No motion sensor here, so drag to tip the spoon instead.'; }
   window.removeEventListener('devicemotion', holdMotion); window.addEventListener('devicemotion', holdMotion);
   setTimeout(() => { if (H.on && H.src === 'motion' && !H.got) { H.src = 'touch'; H.note = H.denied ? 'Motion wasn\'t allowed, so drag to tip the spoon instead. (Allow motion and press Again to use your phone.)' : 'Your phone isn\'t sending its motion to this page. Pages shown inside another app (like Claude) can\'t read it; the plain web address can. Drag to tip the spoon for now.'; render(); } }, 1500);
   go('hold'); }
-function holdStep(dt) { const [fx, fy, fz] = H.f, ax = -fx - fz * H.p[0] / HB.L - HB.c * H.v[0], ay = -fy - fz * H.p[1] / HB.L - HB.c * H.v[1];
-  H.v[0] += ax * dt; H.v[1] += ay * dt; H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
+function holdStep(dt) { const f = H.f, boiled = S.eggKind === 'boiled', wl = H.wl || (H.wl = [0, 0]), r2 = EGG.r * EGG.r;
+  for (let k = 0; k < 2; k++) { const F = -f[k] - f[2] * H.p[k] / HB.L - HB.c * H.v[k]; // the push per kilogram, as if the egg slid
+    if (boiled) H.v[k] += EGG.m * F / (EGG.m + (EGG.Is + EGG.Il) / r2) * dt; // all of it turns as it rolls
+    else { const rel = H.v[k] / EGG.r - wl[k]; H.v[k] += (EGG.m * F - EGG.Il * rel / (EGG.tau * EGG.r)) / (EGG.m + EGG.Is / r2) * dt; wl[k] += rel / EGG.tau * dt; } } // only the shell turns at once; the liquid drags behind H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
+  H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
   const r = Math.hypot(H.p[0] / HB.ax, H.p[1] / HB.ay);
   if (r > 0.85 && H.t - H.rimT > 0.35) { H.rimT = H.t; try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
-  if (r > 1 || fz < 2) { H.end = true; H.fall = 0; H.why = fz < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
-    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} const kb = S.holdBests || (S.holdBests = {}), kk = S.spoonKind || 'tbsp'; if (H.t > (kb[kk] || 0)) kb[kk] = H.t; save(); }
+  if (r > 1 || f[2] < 2) { H.end = true; H.fall = 0; H.why = f[2] < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
+    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} const kb = S.holdBests || (S.holdBests = {}), kk = (S.spoonKind || 'tbsp') + (S.eggKind === 'boiled' ? '-boiled' : ''); if (H.t > (kb[kk] || 0)) kb[kk] = H.t; save(); }
   if (H.t > H.nextAsk) { H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
 function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, sc = HB.sc, cx = 300, cy = HB.cy;
   // a camera above and in front of the spoon, looking down at 55 degrees: the bowl shows its depth, the egg its height and its shadow
@@ -431,6 +440,7 @@ function bind() {
     if (d.surprise) { S.surprise = d.surprise; if (runs.length) runs[runs.length - 1].surprise = d.surprise; save(); return render(); }
     if (d.dropguess) { S.dropGuess = d.dropguess.replace(' survives', ''); save(); return render(); }
     if (d.drop) { S.drop = d.drop; if (runs.length) runs[runs.length - 1].drop = S.dropGuess + ' → ' + d.drop; save(); return render(); }
+    if (d.eggkind) { S.eggKind = d.eggkind; save(); return render(); }
     if (d.spoonkind) { S.spoonKind = d.spoonkind; HB = SPOONS[d.spoonkind]; save(); return render(); }
     if (d.method) { S.method = d.method; save(); return render(); }
     switch (d.act) {
