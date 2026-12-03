@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Egg Lab</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a friendly kitchen experiment, warm and plain; one task per screen.
+   IDEA: a lab card on the fridge door, ticked as you go.
+   PICTURE: the egg stand itself, drawn, and the book stack growing on it as you add books.
+   COLOUR and TYPE: shell cream and yolk amber on white; ink; each lab keeps its colour (kitchen green, full amber, engineer blue). Figtree.
+   LAYOUT: one column, phone first, big buttons at the thumb. */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#14171b);--card:light-dark(#fff,#1d2127);--ink:light-dark(#15191e,#eef1f4);--soft:light-dark(#4f5a66,#a9b3be);--line:light-dark(#dce1e6,#333a43);--shell:light-dark(#f6ecd9,#3a3126);--yolk:#e8a317;--k:#2e7d4f;--f:#b07f00;--e:#1f5fad;--hl:light-dark(#fff6d6,#3b3214);--bad:#b3261e}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:520px;margin:0 auto;padding:16px 18px 40px}
+h1{font-size:30px;line-height:1.1;margin:6px 0 10px;text-wrap:balance}h2{font-size:20px;margin:22px 0 8px}
+p{margin:8px 0}.soft{color:var(--soft)}.small{font-size:14px}
+button,input,select{font:inherit;color:inherit}
+.btn{display:block;width:100%;min-height:52px;border:0;border-radius:14px;background:var(--ink);color:var(--bg);font-weight:600;font-size:17px;margin-top:14px;cursor:pointer}
+.btn.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}.btn[disabled]{opacity:.45}
+.top{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:14px;color:var(--soft);min-height:40px}
+.top button{background:none;border:0;padding:8px 0;cursor:pointer;color:var(--soft);font-size:15px}
+.card{border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;background:var(--card)}
+.pick{display:block;width:100%;text-align:left;cursor:pointer;border:1px solid var(--line);border-radius:14px;padding:14px;margin:10px 0;background:var(--card)}
+.pick[aria-pressed=true]{border:2px solid var(--c)}
+.row{display:flex;gap:10px;align-items:center}.grow{flex:1}
+.big{font-size:56px;font-weight:800;line-height:1}.mid{font-size:26px;font-weight:800}
+.round{width:56px;height:56px;border-radius:28px;border:1px solid var(--line);background:var(--card);font-size:28px;cursor:pointer}
+input[type=number],input[type=text]{width:100%;min-height:46px;border:1px solid var(--line);border-radius:10px;padding:8px 10px;background:var(--card);font-size:17px}
+.tick{display:flex;gap:12px;align-items:flex-start;width:100%;text-align:left;cursor:pointer;border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0;background:var(--card)}
+.box{flex:none;width:26px;height:26px;border-radius:7px;border:2px solid var(--line);display:grid;place-items:center;font-weight:800}
+.tick[aria-pressed=true] .box{background:var(--k);border-color:var(--k);color:#fff}
+.seg{display:flex;gap:8px}.seg button{flex:1;min-height:46px;border-radius:10px;border:1px solid var(--line);background:var(--card);cursor:pointer}.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:6px 4px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}td input{min-height:40px;padding:6px}
+.meter{height:14px;border-radius:7px;background:var(--line);position:relative;margin:24px 0 30px}.meter i{position:absolute;top:-6px;bottom:-6px;width:3px;background:var(--ink)}.meter b{position:absolute;top:0;bottom:0;border-radius:7px;background:color-mix(in srgb,var(--e) 35%,transparent)}.meter span{position:absolute;top:22px;font-size:13px;transform:translateX(-50%);white-space:nowrap}
+.log{font:14px/1.5 ui-monospace,monospace;max-height:160px;overflow:auto;background:var(--shell);border-radius:10px;padding:8px 10px}
+.note{background:var(--hl);border-radius:12px;padding:12px 14px;margin:12px 0}
+svg.stand{width:100%;height:auto;display:block;margin:6px 0}
+.ftwrap{position:relative;margin:10px 0;border-radius:12px;overflow:hidden;cursor:crosshair;touch-action:manipulation}.ftwrap img{display:block;width:100%;height:auto}.ftsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#holdc{width:100%;max-width:420px;height:auto;display:block;margin:6px auto;border-radius:18px;touch-action:none}
+#spoonc{width:100%;height:auto;border-radius:14px;display:block;margin:8px 0}
+#spad{position:relative;height:170px;border-radius:16px;border:2px dashed var(--line);margin:10px 0;touch-action:none;user-select:none;-webkit-user-select:none;display:grid;place-items:end center;padding-bottom:10px;color:var(--soft);font-size:14px}#spad i{position:absolute;left:50%;top:100%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:22px;background:var(--yolk);opacity:.35;pointer-events:none}
+#ftloupe{width:100%;height:auto;border-radius:12px;display:block;cursor:crosshair}
+.linkb{background:none;border:0;padding:0;color:inherit;text-decoration:underline;cursor:pointer;font:inherit}
+@keyframes pop{0%{transform:scale(.2) translateY(40px);opacity:0}70%{transform:scale(1.08)}100%{transform:none;opacity:1}}.pop g{animation:pop .55s cubic-bezier(.3,1.4,.5,1) both;transform-origin:center 140px;transform-box:fill-box}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.book{animation:drop .35s ease-out}@keyframes drop{from{transform:translateY(-14px);opacity:0}}
+</style></head>
+<body><main id="app"><h1>Egg Lab</h1><p class="soft">Loading…</p></main>
+<script>
+{
+const LABS = [
+  { id: 'kitchen', name: 'Kitchen lab', time: 'about 10 min', c: '--k', what: 'Nothing breaks. Hard-boiled eggs, or raw ones in sandwich bags. You stop at 10 kg.' },
+  { id: 'full', name: 'Full lab', time: 'about 15 min', c: '--f', what: 'Raw eggs in sandwich bags. Keep stacking until one cracks, if you dare. The bag keeps the mess in.' },
+  { id: 'eng', name: "Engineer's lab", time: 'about 25 min', c: '--e', what: 'Weigh every book, check your scale, log each step, and predict from numbers. Error bars included.' }];
+const SETUP = [
+  ['Put each egg in a sandwich bag', 'If one cracks, the mess stays in the bag.'],
+  ['Cut 4 cups from an egg carton', 'They hold the eggs upright, so the weight comes down on their ends.'],
+  ['Stand them in a square on a baking tray', 'About a book-width apart, so a board rests on all four.'],
+  ['Lay a cutting board on top', 'It spreads each book over all four eggs.'],
+  ['Weigh one of your books', 'Then we can turn books into kilograms. A kitchen or bathroom scale is fine.']];
+const KEY = 'egglab-v1';
+let S = fresh(), runs = [];
+try { const j = JSON.parse(localStorage.getItem(KEY) || '{}'); if (j.S) S = Object.assign(fresh(), j.S); runs = j.runs || []; } catch (e) {}
+function fresh() { return { eggW: '44', fit: null, screen: 'choose', lab: 'full', guess: 4, guessAt: null, ticks: [false, false, false, false, false], bookG: '', n: 0, end: null, surprise: null, drop: null, dropGuess: null,
+  eggs: ['', '', '', ''], method: 'hunch', pred: '', pm: '', how: '', predAt: null, nickel: '', books: [{ a: '', b: '' }, { a: '', b: '' }, { a: '', b: '' }], boardG: '', log: [], t0: null, shellG: '', area: '70' }; }
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ S, runs })); } catch (e) {} }
+let shown = null;
+const $ = (h) => { const d = document.getElementById('app'), y = window.scrollY; d.innerHTML = h; window.scrollTo(0, shown === S.screen ? y : 0); shown = S.screen; bind(); };
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const num = (v) => { const x = parseFloat(String(v).replace(',', '.')); return isFinite(x) ? x : NaN; };
+const bookKg = () => (num(S.bookG) > 0 ? num(S.bookG) / 1000 : 1);
+const lab = () => LABS.find((l) => l.id === S.lab);
+const kg1 = (x) => (Math.round(x * 10) / 10).toString();
+function go(s) { S.screen = s; save(); render(); }
+function top(back, step) { return `<div class="top"><button data-go="${back}">← Back</button><span>${step}</span></div>`; }
+
+function stand(n, cracked) { // the egg stand, with the books on it
+  const W = 340, eggs = [60, 130, 210, 280].map((x, i) => `<ellipse cx="${x}" cy="168" rx="17" ry="24" fill="var(--shell)" stroke="var(--soft)" stroke-width="1.5"/>${cracked && i === 1 ? `<path d="M${x - 10} 158 l6 6 -4 5 7 6" stroke="var(--bad)" stroke-width="2.5" fill="none"/>` : ''}`).join('');
+  const shown = Math.min(n, 14), books = Array.from({ length: shown }, (_, i) => { const y = 132 - (i + 1) * 9, w = 250 - (i % 3) * 12; const hue = ['#c0504d', '#4f81bd', '#9bbb59', '#8064a2', '#f79646'][i % 5];
+    return `<rect class="${i === shown - 1 ? 'book' : ''}" x="${(W - w) / 2 + (i % 2 ? 4 : -4)}" y="${y}" width="${w}" height="8" rx="2" fill="${hue}"/>`; }).join('');
+  return `<svg class="stand" viewBox="0 0 ${W} ${n > 0 ? 210 : 210}" role="img" aria-label="${n} books on four eggs"><rect x="20" y="192" width="300" height="8" rx="3" fill="var(--line)"/>${eggs}<rect x="30" y="134" width="280" height="8" rx="3" fill="#a07850"/>${books}${n > 14 ? `<text x="170" y="${132 - 15 * 9}" text-anchor="middle" font-size="13" fill="var(--soft)">+${n - 14} more</text>` : ''}</svg>`;
+}
+
+const V = {
+  choose() { return `<div class="top"><span>Egg Lab</span><span>${runs.length ? runs.length + ' run' + (runs.length > 1 ? 's' : '') + ' on this phone' : ''}</span></div>
+    <h1>How much can four eggs hold?</h1><p>Stand four eggs on their ends and stack books on them. Guess first, then find out.</p>
+    <h2>Choose your lab</h2>${LABS.map((l) => `<button class="pick" style="--c:var(${l.c})" aria-pressed="${S.lab === l.id}" data-lab="${l.id}"><b style="color:var(${l.c})">${l.name}</b> <span class="soft small">· ${l.time}</span><br><span class="small">${l.what}</span></button>`).join('')}
+    <p class="soft small">You can step up to the Engineer's lab at any point.</p>
+    <button class="btn" data-act="start">Next: make your guess</button>
+    <button class="btn alt" data-go="sim">Play with simulated eggs first</button>
+    ${runs.length ? `<button class="btn alt" data-go="history">Earlier runs on this phone</button>` : ''}`; },
+  guess() { return `${top('choose', lab().name + ' · step 1 of 5')}<h1>Guess first. How many books will four eggs hold?</h1>
+    <p class="soft">Think of ordinary hardback books, about 1 kg each. There's no wrong answer: your guess is saved before you see anything.</p>
+    <div class="row" style="justify-content:center;gap:24px;margin:20px 0"><button class="round" data-act="g-" aria-label="fewer">−</button><div style="text-align:center"><div class="big">${S.guess}</div><div class="soft">book${S.guess === 1 ? '' : 's'}</div></div><button class="round" data-act="g+" aria-label="more">+</button></div>
+    ${stand(S.guess)}<div class="note small"><b>Why guess?</b> Writing a guess down first is how scientists keep themselves honest. The surprise is the point.</div>
+    <button class="btn" data-act="lock">Lock in my guess</button>${stepUp()}`; },
+  setup() { const n = S.ticks.filter(Boolean).length; return `${top('guess', lab().name + ' · step 2 of 5')}<h1>Set up your egg stand</h1><p class="soft">Tick each one as you go. ${S.lab === 'kitchen' ? 'Hard-boiled eggs need no bags, but bags do no harm.' : ''}</p>
+    ${SETUP.map(([t, w], i) => `<button class="tick" aria-pressed="${S.ticks[i]}" data-tick="${i}"><span class="box">${S.ticks[i] ? '✓' : ''}</span><span><b>${t}</b><br><span class="soft small">${w}</span></span></button>${i === 4 ? `<label class="small">One book weighs (grams) <input type="number" inputmode="decimal" id="bookG" value="${esc(S.bookG)}" placeholder="about 1000"></label>` : ''}`).join('')}
+    <button class="btn" data-go="stack" ${n === 5 ? '' : 'disabled'}>${n === 5 ? "I'm set up" : n + ' of 5 ticked'}</button>`; },
+  stack() { const target = S.lab === 'kitchen' ? Math.ceil(10 / bookKg()) : null, kg = S.n * bookKg(); const atT = target && S.n >= target;
+    return `${top('setup', lab().name + ' · step 3 of 5')}<h1>Add one book at a time</h1><p class="soft">Lay each book gently in the middle of the board, then take your hands away. Watch the eggs, not the books.</p>
+    ${stand(S.n)}<div class="row"><div class="grow"><div class="soft small">Books on the eggs</div><div class="big">${S.n}</div><div class="soft">about ${kg1(kg)} kg</div></div><div style="text-align:right"><div class="soft small">Your guess</div><div class="mid">${S.guess}</div><div class="small" style="color:${S.n > S.guess ? 'var(--k)' : 'var(--soft)'}">${S.n > S.guess ? 'Past your guess!' : S.n === S.guess ? 'Right at your guess' : 'Not there yet'}</div></div></div>
+    ${atT ? `<div class="note"><b>10 kg reached: they held!</b> That's the Kitchen lab's target.</div>` : ''}
+    <div class="row"><button class="btn grow" data-act="add" ${atT ? 'disabled' : ''}>+ I added a book</button><button class="btn alt" style="width:auto;padding:0 18px" data-act="undo">Undo</button></div>
+    ${S.lab === 'full' ? `<button class="btn alt" style="color:var(--bad)" data-act="crack" ${S.n ? '' : 'disabled'}>An egg cracked</button>` : ''}
+    <button class="btn alt" data-act="held" ${S.n ? '' : 'disabled'}>${atT ? 'See the result' : 'Stop here: they held'}</button>${stepUp()}`; },
+  reveal() { const held = S.end === 'cracked' ? S.n - 1 : S.n, kg = held * bookKg(), off = held - S.guess, ratio = S.guess ? held / S.guess : null;
+    return `${top('stack', lab().name + ' · step 4 of 5')}<h1>${S.end === 'cracked' ? `An egg cracked on book ${S.n}.` : `Your eggs held ${held} book${held === 1 ? '' : 's'}.`}</h1>
+    <p>${S.end === 'cracked' ? `So they held ${held} book${held === 1 ? '' : 's'}: about <b>${kg1(kg)} kg</b> on four eggs, ${kg1(kg / 4)} kg each.` : `That's about <b>${kg1(kg)} kg</b> on four eggs, ${kg1(kg / 4)} kg each, and they were still whole when you stopped.`}</p>
+    <div class="card"><div class="row"><div class="grow"><div class="soft small">Your guess</div><div class="mid">${S.guess}</div></div><div class="grow"><div class="soft small">Result</div><div class="mid">${held}${S.end === 'held' ? '+' : ''}</div></div></div>
+    <p>${off === 0 ? 'Spot on!' : off > 0 ? `You were off by ${off} book${off === 1 ? '' : 's'}.${ratio && ratio >= 1.5 ? ` Your eggs were ${kg1(ratio)} times stronger than you thought${S.end === 'held' ? ', at least' : ''}.` : ''}` : `They held ${-off} fewer than you guessed: you trusted them more than they deserved this time.`}</p></div>
+    <h2>Your eggs against 1,000 simulated batches${S.fit ? ' of your eggs' : ''}</h2>${S.fit ? `<p class="soft small">Simulated with your eggs' measured heights; only the shells are guessed.</p>` : ''}${(S.batch = S.batch || simBatch(1000)), hist(S.batch, [{ v: S.guess, t: 'your guess', c: 'var(--soft)' }, { v: held, t: S.end === 'held' ? 'your eggs (at least)' : 'your eggs', c: 'var(--bad)' }])}
+    <p class="small">${(() => { const below = S.batch.filter((b) => b < held).length / 10; return S.end === 'held' ? `Your eggs held more than ${Math.round(below)}% of simulated batches, and they weren't done yet.` : `Your eggs held more than ${Math.round(below)}% of simulated batches.`; })()} <span class="soft">The sim's numbers are guesses until real runs like yours pin them down.</span></p>
+    <h2>Did that surprise you?</h2><div class="seg">${['Very', 'A bit', 'Not really'].map((t) => `<button aria-pressed="${S.surprise === t}" data-surprise="${t}">${t}</button>`).join('')}</div>
+    ${runs.length ? `<h2>Earlier runs on this phone</h2>${table(runs.slice(-5))}` : ''}
+    <button class="btn" data-go="why">Why are eggs so strong?</button><button class="btn alt" data-act="copy">Copy my result to send</button><p class="soft small" id="copied"></p>`; },
+  why() { return `${top('reveal', lab().name + ' · step 5 of 5')}<h1>Why an egg is so strong on its end</h1>
+    <p>A push on the tip doesn't bend the shell inward. The curve carries it around the shell, down to the base, like the stones of an arch or a dome.</p>
+    <p><b>Thin but clever.</b> The shell is only about a third of a millimetre thick. Its shape does the work, not its thickness.</p>
+    <p><b>The end is the strong way.</b> It's the most curved part. Domes, arches and bottle bottoms borrow the same trick.</p>
+    <div class="note small"><b>What your result is for:</b> it helps teach a simulated hand how hard it can hold an egg without breaking it. In our own kitchen test, a single egg pressed on its end cracked at about 4.4 kg.</div>
+    <h2>Bonus, only if you want: the drop</h2><p class="small">End first or side first: which survives a fall better? Guess before you drop. One bagged raw egg, a few centimetres, onto the tray.</p>
+    ${S.dropGuess ? `<p class="small">Your guess: <b>${S.dropGuess}</b>. What happened?</p><div class="seg">${['End survived', 'Side survived', 'Both', 'Neither'].map((t) => `<button aria-pressed="${S.drop === t}" data-drop="${t}">${t}</button>`).join('')}</div>`
+      : `<div class="seg">${['End first', 'Side first'].map((t) => `<button data-dropguess="${t}">${t} survives</button>`).join('')}</div>`}
+    <button class="btn" data-act="finish">Finish</button>${stepUp()}`; },
+  done() { return `<div class="top"><span>Egg Lab</span></div><h1>Thank you!</h1><p>Your run is saved on this phone.</p>
+    <div class="note small"><b>The eggs:</b> whole ones can be cooked as usual. Toss any that cracked, and wash your hands after handling raw egg.</div>
+    <button class="btn alt" data-act="copy">Copy my result to send</button><p class="soft small" id="copied"></p><button class="btn" data-act="again">Run it again</button><button class="btn alt" data-go="history">Runs on this phone</button>`; },
+  sim() { const e = SE || (SE = newEggs()); const kg = SIM.board + e.books * bookKg();
+    return `${top('choose', 'The simulated eggs')}<h1>${e.cracked >= 0 ? `Egg ${e.cracked + 1} cracked on book ${e.books}.` : S.fit ? 'Stack books on your eggs' : 'Stack books on simulated eggs'}</h1>
+    ${S.fit ? `<div class="note small"><b>These are your eggs</b>, from your photo: their real heights, with shells we have to guess. ${rockTxt(S.fit)} <button class="linkb" data-act="unfit">Use random eggs instead</button></div>`
+      : `<button class="btn" data-act="fitgo" style="background:var(--yolk);color:#15191e">Make these my eggs, from a photo</button>`}
+    <button class="btn" data-act="hold" style="background:var(--e)">Play: your phone is the spoon</button>
+    <button class="btn alt" data-act="spoon">Play: egg and spoon race (on screen)</button>
+    <p class="soft small">${e.cracked >= 0 ? `It was carrying ${(e.f[e.cracked] / 9.81).toFixed(1)} kg of the ${kg1(kg)} kg; it could take ${(e.str[e.cracked] / 9.81).toFixed(1)}. Its neighbours were carrying ${e.f.filter((_, i) => i !== e.cracked).map((x) => (x / 9.81).toFixed(1)).join(', ')} kg.` : 'Each egg has its own strength, and the eggs are a little different in height, so they never share the load evenly. The more yellow an egg, the closer it is to cracking.'}</p>
+    ${simView(e)}<div class="row"><div class="grow"><div class="soft small">Books</div><div class="big">${e.books}</div><div class="soft">${kg1(kg)} kg with the board</div></div></div>
+    <button class="btn" data-act="sadd" ${e.cracked >= 0 ? 'disabled' : ''}>+ Add a book</button><button class="btn alt" data-act="snew">${e.cracked >= 0 ? 'Try new eggs' : 'Swap in new eggs'}</button>
+    <h2>A thousand at once</h2><p class="small soft">Every simulated batch, stacked until its first crack.</p>${S.batch ? hist(S.batch, []) + `<p class="small">Half held ${med(S.batch)} books or more; one in ten held fewer than ${pct(S.batch, 0.1)}.</p>` : `<button class="btn alt" data-act="sbatch">Run 1,000 batches</button>`}
+    <div class="note small">The simulation's numbers are guesses where we haven't measured yet: the typical egg cracks at 4.4 kg on its end (one real egg, so far), ${S.fit ? 'the heights are yours, measured from your photo, but how strong each shell is stays a guess' : 'eggs differ from each other about as much as eggs usually do'}, and the board weighs 0.6 kg. Every real run you do helps pin them down.</div>
+    <button class="btn" data-go="choose">Back to the real eggs</button>`; },
+  fit() { const n = FT.pts.length, done = n >= 8, step = FIT_STEPS[Math.min(n, 7)];
+    return `${top('sim', 'Your eggs, from a photo')}<h1>${FT.url ? (done ? 'Got them.' : step[0]) : 'Make the simulation your eggs'}</h1>
+    ${FT.url ? `<p class="soft small">${done ? 'Check the marks sit where you meant. Undo to move one.' : step[1]}</p>
+      <div class="ftwrap"><img id="ftimg" src="${FT.url}" alt="your eggs">${ftMarks()}</div>
+      ${n && !done ? `<p class="soft small">Fine-tune the last mark: tap where it should be in the close-up.</p><canvas id="ftloupe" width="600" height="300"></canvas>` : ''}
+      <div class="row">${n ? `<button class="btn alt grow" data-act="ftundo">Undo the last mark</button>` : ''}<button class="btn alt grow" data-act="ftnew">${n ? 'Start over' : 'A different photo'}</button></div>
+      ${done ? ftResult() : ''}`
+    : `<p>Stand your four eggs in their carton cups, <b>in a row on the table</b>. Crouch down so the camera is level with the egg tops, and take one photo from the side.</p>
+      ${ftHow()}
+      <label class="btn" style="display:grid;place-items:center;background:var(--yolk);color:#15191e">Take or choose the photo<input id="ftfile" type="file" accept="image/*" capture="environment" hidden></label>
+      <p class="soft small">The photo stays on this phone. It isn't saved or sent anywhere, only the four heights you tap.</p>`}`; },
+  spoon() { const best = S.spoonBest;
+    return `${top('sim', 'Egg and spoon')}<h1>${G.end ? (G.end === 'won' ? `Through the garden gate in ${G.t.toFixed(1)} s!` : `Dropped it, ${Math.round(G.x)} m in.`) : 'Kitchen to the garden gate'}</h1>
+    <p class="soft small">${G.end === 'dropped' ? `It fell about a metre to the floor and cracked, as raw eggs do. ${G.why}` : G.end === 'won' ? (best && G.t <= best ? 'A new best!' : `Your best is ${best.toFixed(1)} s.`) : `${COURSE} m, with a few things in the way. Slide your thumb up to walk faster, left and right to tip the spoon (or use the arrow keys). Let go to stop.`}</p>
+    <canvas id="spoonc" width="680" height="420"></canvas>
+    <div class="row small"><div class="grow">Time <b id="sp-t">${G.t.toFixed(1)}</b> s</div><div class="grow">Gone <b id="sp-x">${Math.round(G.x)}</b> of ${COURSE} m</div><div class="grow">${best ? `Best <b>${best.toFixed(1)}</b> s` : ''}</div></div>
+    ${G.end ? `<button class="btn" data-act="spoon">Again</button>` : `<div id="spad"><i></i><span>walk faster ↑ · tilt ← →</span></div>`}
+    <div class="note small"><b>The physics, small:</b> the egg slides in a spoon bowl 5 cm across and goes over the rim at 35° (both assumed). Walking shakes your hand twice a step, faster walking shakes it harder, and anything you bump into jolts it. To save it, raise the side it's rolling toward.</div>`; },
+  hold() { const best = S.holdBest || 0;
+    return `${top('sim', 'Your phone is the spoon')}<h1>${H.end ? `Dropped it after ${H.t.toFixed(1)} s.` : H.on ? 'Keep it in the spoon' : 'Hold the egg'}</h1>
+    <p class="soft small">${H.end ? (H.t >= best && H.t > 0 ? 'Your longest yet!' : `Your longest is ${best.toFixed(1)} s.`) + ' ' + H.why
+      : H.on ? (H.src === 'touch' ? H.note || 'Drag to tip the spoon.' : '') : 'Hold your phone flat, screen up, like a spoon with an egg in it. Every tilt and bump of your hand reaches the egg. Then do what the screen asks.'}</p>
+    <div id="hprompt" class="mid" style="min-height:36px;text-align:center">${H.on && !H.end ? esc(H.prompt) : ''}</div>
+    <canvas id="holdc" width="600" height="720"></canvas>
+    <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
+    ${H.on && !H.end ? '' : `<button class="btn" data-act="holdgo" style="background:var(--e)">${H.end ? 'Again' : 'Start'}</button>`}
+    <div class="note small"><b>The physics, small:</b> the egg slides in a big serving-spoon bowl, curved like a 5 cm ball, and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon (all assumed). Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
+  history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
+    ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
+
+  // the Engineer's lab
+  epredict() { return `${top('choose', "Engineer's lab · step 1 of 5")}<h1>Predict the load, with your reasoning</h1>
+    <p class="soft small">Use anything you like: a hunch, egg weights, or the shell rule below.</p>
+    <div class="row">${S.eggs.map((v, i) => `<label class="small grow">egg ${i + 1} (g)<input type="number" inputmode="decimal" data-egg="${i}" value="${esc(v)}"></label>`).join('')}</div>
+    <h2>Your method</h2><div class="seg">${[['hunch', 'Hunch'], ['data', 'From data'], ['rule', 'Shell rule']].map(([id, t]) => `<button aria-pressed="${S.method === id}" data-method="${id}">${t}</button>`).join('')}</div>
+    ${S.method === 'rule' ? `<div class="note small"><b>Thin-shell rule of thumb:</b> the force a shell takes before cracking grows with its thickness squared. A shell 10% thicker is about 21% stronger.</div>` : ''}
+    <div class="row" style="margin-top:12px"><label class="small grow">Load on all four (kg)<input type="number" inputmode="decimal" id="pred" value="${esc(S.pred)}"></label><label class="small grow">Give or take (± kg)<input type="number" inputmode="decimal" id="pm" value="${esc(S.pm)}"></label></div>
+    <label class="small">How you got it (one line)<input type="text" id="how" value="${esc(S.how)}" maxlength="160"></label>
+    <p class="soft small">Saved with the time, before any book goes on. It can't be changed after.</p>
+    <button class="btn" data-act="elock" ${num(S.pred) > 0 ? '' : 'disabled'}>Lock in my prediction</button>`; },
+  ecal() { const f = scaleF(); return `${top('epredict', "Engineer's lab · step 2 of 5")}<h1>Check your scale, then weigh the books</h1>
+    <p><b>1. Check the scale.</b> A US nickel weighs 5.000 g. Weigh four together (20.000 g) and type what your scale says.</p>
+    <input type="number" inputmode="decimal" id="nickel" value="${esc(S.nickel)}" placeholder="20.0">
+    <p class="small" id="scaleNote">${isFinite(f) ? `Your scale reads <b>${kg1(Math.abs(1 / f - 1) * 1000) / 10}% ${1 / f >= 1 ? 'high' : 'low'}</b>. Every weight is corrected for it.` : 'No check yet: weights are used as read.'}</p>
+    <p><b>2. Weigh the board,</b> then <b>each book twice,</b> numbered in stacking order. The spread between your two readings becomes its error bar.</p>
+    <label class="small">Board (g)<input type="number" inputmode="decimal" id="boardG" value="${esc(S.boardG)}"></label>
+    <table><tr><th>book</th><th>1st (g)</th><th>2nd (g)</th><th>used (g)</th></tr>${S.books.map((b, i) => `<tr><td>${i + 1}</td><td><input type="number" inputmode="decimal" data-ba="${i}" value="${esc(b.a)}"></td><td><input type="number" inputmode="decimal" data-bb="${i}" value="${esc(b.b)}"></td><td id="used${i}">${isFinite(used(i)) ? Math.round(used(i)) : '–'}</td></tr>`).join('')}</table>
+    <button class="btn alt" data-act="addbook">+ Add book ${S.books.length + 1}</button>
+    <p class="soft small">Bathroom scale only? Weigh yourself, then yourself holding the stack: the difference is the stack.</p>
+    <button class="btn" data-act="estart" ${S.books.some((b, i) => isFinite(used(i))) ? '' : 'disabled'}>Start stacking</button>`; },
+  estack() { const t = tot(S.n), nb = S.books.length; return `${top('ecal', "Engineer's lab · step 3 of 5")}<h1>Stack and log</h1>
+    ${stand(S.n, S.end === 'cracked')}<div class="row"><div class="grow"><div class="soft small">On all four (with board)</div><div class="mid">${t.kg.toFixed(2)} ± ${t.err.toFixed(2)} kg</div></div><div style="text-align:right"><div class="soft small">Per egg</div><div class="mid">${(t.kg * 9.81 / 4).toFixed(1)} N</div></div></div>
+    <p class="soft small">Your prediction: ${esc(S.pred)}${S.pm ? ' ± ' + esc(S.pm) : ''} kg</p>
+    <div class="row"><button class="btn grow" data-act="eadd" ${S.n >= nb ? 'disabled' : ''}>${S.n >= nb ? 'All weighed books are on' : `Book ${S.n + 1} is on (${isFinite(used(S.n)) ? Math.round(used(S.n)) + ' g' : 'not weighed'})`}</button><button class="btn alt" style="width:auto;padding:0 18px" data-act="eundo">Undo</button></div>
+    <button class="btn alt" style="color:var(--bad)" data-act="ecrack" ${S.n ? '' : 'disabled'}>Cracked: log it</button><button class="btn alt" data-act="eheld" ${S.n ? '' : 'disabled'}>Stop: they held</button>
+    <h2>Log</h2><div class="log">${S.log.slice().reverse().map((l) => esc(l)).join('<br>') || 'Nothing yet.'}</div>
+    <p class="soft small">Tip: film the eggs from the side. A crack often starts as a faint line before the sound.</p>`; },
+  ereveal() { const n = S.end === 'cracked' ? S.n : S.n, t = tot(n), p = num(S.pred), pm = num(S.pm) || 0, max = Math.max(t.kg, p + pm) * 1.25 || 1, x = (v) => Math.max(0, Math.min(100, v / max * 100)), e = t.kg - p;
+    return `${top('estack', "Engineer's lab · step 4 of 5")}<h1>${S.end === 'cracked' ? `Cracked at ${t.kg.toFixed(2)} ± ${t.err.toFixed(2)} kg` : `Held ${t.kg.toFixed(2)} ± ${t.err.toFixed(2)} kg`}</h1>
+    <p>You predicted ${esc(S.pred)}${pm ? ' ± ' + pm : ''} kg.</p>
+    <div class="meter" role="img" aria-label="prediction against result"><b style="left:${x(p - pm)}%;width:${x(p + pm) - x(p - pm)}%"></b><i style="left:${x(t.kg)}%"></i><span style="left:${x(t.kg)}%">result ${t.kg.toFixed(2)}</span></div>
+    <div class="card small">Error: <b>${e >= 0 ? '+' : ''}${e.toFixed(2)} kg (${p ? (e >= 0 ? '+' : '') + Math.round(e / p * 100) + '%' : '–'})</b>. ${pm ? (Math.abs(e) <= pm ? 'Inside your ±.' : `Outside your ± by ${(Math.abs(e) - pm).toFixed(2)} kg.`) : ''}<br>Per egg at the end: <b>${(t.kg * 9.81 / 4).toFixed(1)} N</b>, ${S.end === 'cracked' ? 'one cracked' : 'all four whole'}.${S.end === 'held' ? ' A lower bound: they could have held more.' : ''}</div>
+    <button class="btn alt" data-act="copycsv">Copy my data (CSV)</button><p class="soft small" id="copied"></p><button class="btn" data-go="ewhy">Why was I off?</button>`; },
+  ewhy() { const m = num(S.shellG), a = num(S.area); const th = m > 0 && a > 0 ? m / (a * 2.24) * 10 : NaN;
+    return `${top('ereveal', "Engineer's lab · step 5 of 5")}<h1>What a shell is doing under your books</h1>
+    <p><b>Membrane action.</b> A curved shell carries a push as compression within the shell, not by bending. The egg's end is its tightest curve: the strong way to load it.</p>
+    <p><b>Thickness, squared.</b> Cracks start where bending near the contact beats the shell's strength: F ∝ t². Weigh a dried shell and estimate its thickness: mass ÷ (area × 2.24 g/cm³), a published shell density.</p>
+    <div class="row"><label class="small grow">Dried shell (g)<input type="number" inputmode="decimal" id="shellG" value="${esc(S.shellG)}"></label><label class="small grow">Shell area (cm²)<input type="number" inputmode="decimal" id="area" value="${esc(S.area)}"></label></div>
+    <p class="small" id="thick">${isFinite(th) ? `About <b>${th.toFixed(2)} mm</b> thick.` : 'Type a mass to see the thickness.'} <span class="soft">70 cm² is a rough area for a large egg (an assumption: measure yours if you can).</span></p>
+    <p><b>Why predictions miss.</b> Four eggs never share evenly: the tallest takes more. A rocking board or a hidden hairline crack moves the result more than the books do.</p>
+    <p class="small"><b>Next, if you like:</b> the drop threshold by the up-down method. Survive, go higher; crack, go lower. A few bagged eggs find the breaking height.</p>
+    <button class="btn" data-act="finish">Finish</button>`; }
+};
+
+// ---- the simulated eggs: the engine's ideas, small (each egg its own strength; a rigid board on four eggs of different heights)
+// ASSUMED, all marked: median crack load 43.5 N (her own egg, pressed on its end), Weibull modulus 6 for the spread from egg to egg,
+// egg-in-carton-cup stiffness 10 N/mm (the paper cup is the soft part; the shell alone is far stiffer), heights differing by 0.8 mm (one standard deviation), board 0.6 kg, each book landing up to 1.5 cm off centre.
+const SIM = { median: 43.5, m: 6, k: 10, hsd: 0.8, board: 0.6, off: 0.015, pos: [[-0.1, -0.07], [0.1, -0.07], [-0.1, 0.07], [0.1, 0.07]] };
+let rng = Math.random;
+function gauss() { let u = 0, v = 0; while (!u) u = rng(); while (!v) v = rng(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); }
+function newEggs() { const lam = SIM.median / Math.pow(Math.LN2, 1 / SIM.m), h = SIM.pos.map(() => gauss() * SIM.hsd), top = Math.max(...h);
+  return { gap: S.fit ? S.fit.gap.slice() : h.map((x) => top - x), str: SIM.pos.map(() => lam * Math.pow(-Math.log(1 - rng()), 1 / SIM.m)), books: 0, cx: 0, cy: 0, cracked: -1, f: [0, 0, 0, 0] }; }
+function solve(F, cx, cy, gap) { // rigid board: w = z + a x + b y (mm); egg i pushes k (w_i - gap_i) when touching
+  let on = [true, true, true, true], f = [0, 0, 0, 0];
+  for (let it = 0; it < 6; it++) {
+    const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], r = [F, F * cx, F * cy];
+    SIM.pos.forEach(([x, y], i) => { if (!on[i]) return; const v = [1, x, y]; for (let a = 0; a < 3; a++) { for (let b = 0; b < 3; b++) A[a][b] += SIM.k * v[a] * v[b]; r[a] += SIM.k * v[a] * gap[i]; } });
+    const w = solve3(A, r); if (!w) { const t = on.filter(Boolean).length || 1; return SIM.pos.map((_, i) => (on[i] ? F / t : 0)); }
+    f = SIM.pos.map(([x, y], i) => SIM.k * (w[0] + w[1] * x + w[2] * y - gap[i]));
+    const neg = f.map((x, i) => on[i] && x < 0); if (!neg.some(Boolean)) break; on = on.map((o, i) => o && !neg[i]);
+    if (on.filter(Boolean).length < 3) { // two or fewer touching: share the load between them by lever
+      const idx = on.map((o, i) => (o ? i : -1)).filter((i) => i >= 0); return SIM.pos.map((_, i) => (idx.includes(i) ? F / idx.length : 0)); } }
+  return f.map((x, i) => (on[i] ? Math.max(0, x) : 0));
+}
+function solve3(A, r) { const M = A.map((row, i) => row.concat([r[i]])); for (let c = 0; c < 3; c++) { let p = c; for (let i = c + 1; i < 3; i++) if (Math.abs(M[i][c]) > Math.abs(M[p][c])) p = i; if (Math.abs(M[p][c]) < 1e-9) return null; [M[c], M[p]] = [M[p], M[c]];
+  for (let i = 0; i < 3; i++) if (i !== c) { const q = M[i][c] / M[c][c]; for (let j = c; j < 4; j++) M[i][j] -= q * M[c][j]; } } return [M[0][3] / M[0][0], M[1][3] / M[1][1], M[2][3] / M[2][2]]; }
+function simAdd(e) { // one book on: where it lands moves the load's centre a little
+  e.books++; const n = e.books; e.cx = (e.cx * (n - 1) + (rng() * 2 - 1) * SIM.off) / n; e.cy = (e.cy * (n - 1) + (rng() * 2 - 1) * SIM.off) / n;
+  const F = (SIM.board + n * bookKg()) * 9.81; e.f = solve(F, e.cx, e.cy, e.gap); const i = e.f.findIndex((x, j) => x > e.str[j]); if (i >= 0) e.cracked = i; return e; }
+function simBatch(N) { const out = []; for (let k = 0; k < N; k++) { const e = newEggs(); while (e.cracked < 0 && e.books < 80) simAdd(e); out.push(e.books - 1); } return out; } // books held before the crack
+let SE = null;
+// ---- your phone is the spoon: the motion sensor's acceleration (gravity included) is exactly the push an egg in a spoon feels.
+// egg in a bowl, device frame (x right, y up the screen): p'' = -f_xy - f_z p / L - c p'. ASSUMED: L 5 cm, rim 2.5 x 3.5 cm, damping 2.5/s.
+const HB = { L: 0.05, ax: 0.025, ay: 0.035, c: 2.5 };
+const ASKS = ['Turn around slowly', 'Walk to the door and back', 'Stand up, or sit down', 'Take five steps', 'Look behind you', 'Walk to another room', 'Wave hello with your other hand', 'Crouch down and back up', 'Turn around, quickly this time', 'Walk in a little circle'];
+let H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false };
+function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return; H.got = true; if (H.src !== 'motion') return;
+  let x = a.x, y = a.y, z = a.z; const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0; // keep 'right' as the screen's right
+  if (ang === 90) [x, y] = [-y, x]; else if (ang === -90 || ang === 270) [x, y] = [y, -x]; else if (ang === 180) [x, y] = [-x, -y];
+  if (H.flip == null && Math.abs(z) > 4) H.flip = z < 0 ? -1 : 1; const k = H.flip || 1; // older iPhones report these the other way round
+  H.f = [0.5 * H.f[0] + 0.5 * k * x, 0.5 * H.f[1] + 0.5 * k * y, 0.5 * H.f[2] + 0.5 * k * z]; }
+async function holdStart() { H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
+  try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') H.denied = true; } } catch (e) { H.denied = true; } // if the phone still sends motion, use it; the check below falls back to touch if it doesn't
+  if (!window.DeviceMotionEvent) { H.src = 'touch'; H.note = 'No motion sensor here, so drag to tip the spoon instead.'; }
+  window.removeEventListener('devicemotion', holdMotion); window.addEventListener('devicemotion', holdMotion);
+  setTimeout(() => { if (H.on && H.src === 'motion' && !H.got) { H.src = 'touch'; H.note = H.denied ? 'Motion wasn\'t allowed, so drag to tip the spoon instead. (Allow motion and press Again to use your phone.)' : 'Your phone isn\'t sending its motion to this page. Pages shown inside another app (like Claude) can\'t read it; the plain web address can. Drag to tip the spoon for now.'; render(); } }, 1500);
+  go('hold'); }
+function holdStep(dt) { const [fx, fy, fz] = H.f, ax = -fx - fz * H.p[0] / HB.L - HB.c * H.v[0], ay = -fy - fz * H.p[1] / HB.L - HB.c * H.v[1];
+  H.v[0] += ax * dt; H.v[1] += ay * dt; H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
+  const r = Math.hypot(H.p[0] / HB.ax, H.p[1] / HB.ay);
+  if (r > 0.85 && H.t - H.rimT > 0.35) { H.rimT = H.t; try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
+  if (r > 1 || fz < 2) { H.end = true; H.fall = 0; H.why = fz < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
+    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} if (H.t > (S.holdBest || 0)) S.holdBest = H.t; save(); }
+  if (H.t > H.nextAsk) { H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
+function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, s = 4600, cx = 300, cy = 330;
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light'; g.fillStyle = dark ? '#1d2127' : '#eef1f4'; g.fillRect(0, 0, W, Hh);
+  const bx = (HB.ax + 0.022) * s, by = (HB.ay + 0.0285) * s; // the bowl's rim sits where the egg's edge meets it
+  g.fillStyle = '#9aa1a9'; g.beginPath(); g.moveTo(cx - 34, cy + by - 30); g.quadraticCurveTo(cx - 26, Hh, cx - 40, Hh + 10); g.lineTo(cx + 40, Hh + 10); g.quadraticCurveTo(cx + 26, Hh, cx + 34, cy + by - 30); g.fill();
+  const gr = g.createRadialGradient(cx - bx * 0.2, cy - by * 0.25, 10, cx, cy, Math.max(bx, by)); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(0.7, '#c3c9cf'); gr.addColorStop(1, '#8d949c');
+  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, bx, by, 0, 0, 7); g.fill(); g.lineWidth = 8; g.strokeStyle = '#7c838b'; g.stroke();
+  let ex = cx + H.p[0] * s, ey = cy - H.p[1] * s, sc = 1, al = 1; if (H.end) { const T = Math.min(1, H.fall || 0); ex += H.v[0] * s * 0.25 * T; ey -= H.v[1] * s * 0.25 * T; sc = 1 - 0.7 * T; al = 1 - T; }
+  g.globalAlpha = al * 0.25; g.fillStyle = '#000'; g.beginPath(); g.ellipse(ex - H.f[0] * 1.5 + 6, ey + H.f[1] * 1.5 + 8, 0.022 * s * sc, 0.0285 * s * sc, 0, 0, 7); g.fill();
+  g.globalAlpha = al; const eg = g.createRadialGradient(ex - 25 * sc, ey - 35 * sc, 5, ex, ey, 0.03 * s * sc); eg.addColorStop(0, '#fffdf8'); eg.addColorStop(1, '#e9dcc4');
+  g.fillStyle = eg; g.beginPath(); g.ellipse(ex, ey, 0.022 * s * sc, 0.0285 * s * sc, H.v[0] * 0.8, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#b8a688'; g.stroke(); g.globalAlpha = 1;
+  if (H.end && (H.fall || 0) >= 1) { g.fillStyle = dark ? '#eef1f4' : '#15191e'; g.font = '700 40px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText('crack.', cx, cy + 12); }
+  const t = document.getElementById('h-t'); if (t) t.textContent = H.t.toFixed(1); }
+let holdLoopId = 0;
+function holdLoop() { let last = performance.now(); const id = ++holdLoopId; const tick = (now) => { if (id !== holdLoopId) return; if (S.screen !== 'hold') { window.removeEventListener('devicemotion', holdMotion); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (H.on && !H.end) { for (let k = 0; k < 10 && !H.end; k++) holdStep(dt / 10); if (H.end) { render(); return; } }
+    else if (H.end && (H.fall || 0) < 1) H.fall = (H.fall || 0) + dt * 1.5; holdDraw(); if (!(H.end && H.fall >= 1)) requestAnimationFrame(tick); else holdDraw(); };
+  requestAnimationFrame(tick); }
+function holdTouch() { const cv = document.getElementById('holdc'); if (!cv) return; let o = null;
+  cv.onpointerdown = (ev) => { if (H.src !== 'touch' || !H.on) return; cv.setPointerCapture(ev.pointerId); o = [ev.clientX, ev.clientY]; };
+  cv.onpointermove = (ev) => { if (!o || H.src !== 'touch') return; const tx = Math.max(-0.6, Math.min(0.6, (ev.clientX - o[0]) / 160)), ty = Math.max(-0.6, Math.min(0.6, -(ev.clientY - o[1]) / 160));
+    H.f = [-9.81 * Math.sin(tx), -9.81 * Math.sin(ty), 9.81 * Math.cos(tx) * Math.cos(ty)]; };
+  cv.onpointerup = cv.onpointercancel = () => { o = null; if (H.src === 'touch') H.f = [0, 0, 9.81]; }; }
+// ---- egg and spoon: the egg slides in a round bowl (a pendulum of length L) while your hand walks, bobs and bumps. ASSUMED, all: bowl radius 5 cm,
+// rim at 35 degrees, hand bob 1.4 m/s^2 at a brisk 1.4 m/s (growing with speed squared), bumps 1.5 + 3.5 x speed m/s^2 for 0.3 s, damping 10/s.
+const COURSE = 40, SP = { L: 0.028, rim: 35 * Math.PI / 180, c: 10, A: 1.4, K0: 1.5, K1: 3.5, vmax: 1.8 };
+const STUFF = [['a rug edge', '#b5523b'], ['a sleepy cat', '#6b6b6b'], ['a doorstep', '#8a7a64'], ['a dog toy', '#3b7fb5'], ['a garden hose', '#3e8e41']];
+let G = { t: 0, x: 0, end: null };
+function spoonNew() { G = { t: 0, x: 0, v: 0, psi: 0, w: 0, phi: 0, tilt: 0, want: 0, ou: 0, kt: -9, dir: 1, K: 0, end: null, why: '', fall: null, obs: [] };
+  for (let x = 5 + Math.random() * 4; x < COURSE - 2; x += 4 + Math.random() * 6) G.obs.push({ x, k: Math.floor(Math.random() * STUFF.length), dir: Math.random() < 0.5 ? -1 : 1, hit: false }); }
+function spoonStep(dt) { const g = 9.81, v0 = G.v; G.v += (G.want - G.v) * Math.min(1, dt * 1.5); const dv = (G.v - v0) / dt, f = 1.9 * Math.max(G.v, 0.2) / 1.4, A = SP.A * (G.v / 1.4) ** 2;
+  G.ou += -G.ou * 2 * dt + Math.sqrt(dt) * 2 * (Math.random() * 2 - 1);
+  for (const o of G.obs) if (!o.hit && G.x >= o.x) { o.hit = true; G.kt = G.t; G.dir = o.dir; G.Kn = SP.K0 + SP.K1 * G.v; G.last = STUFF[o.k][0]; }
+  G.K = G.t - G.kt < 0.3 ? G.dir * G.Kn : 0;
+  const a = dv + A * Math.sin(2 * Math.PI * f * G.t) + G.ou * (G.v / 1.4) + G.K, gz = g + (G.v / 1.4) ** 2 * Math.sin(4 * Math.PI * f * G.t);
+  const p0 = G.phi; G.phi += (G.tilt - G.phi) * Math.min(1, dt * 10); const dphi = (G.phi - p0) / dt;
+  G.w += ((-gz * Math.sin(G.psi) - a * Math.cos(G.psi)) / SP.L - SP.c * (G.w - dphi)) * dt; G.psi += G.w * dt; G.x += G.v * dt; G.t += dt;
+  if (Math.abs(G.psi - G.phi) > SP.rim) { G.end = 'dropped'; G.why = G.t - G.kt < 0.8 ? `You hit ${G.last} at ${G.v.toFixed(1)} m/s.` : G.v > 1.3 ? `At ${G.v.toFixed(1)} m/s your hand shakes hard.` : 'It rolled over the rim.';
+    G.fall = { t: 0, x: G.psi, vx: G.w * SP.L }; }
+  if (G.x >= COURSE && !G.end) { G.end = 'won'; if (!S.spoonBest || G.t < S.spoonBest) S.spoonBest = G.t; save(); } }
+function spoonDraw() { const cv = document.getElementById('spoonc'); if (!cv) return; const g = cv.getContext('2d'), W = 680, H = 420, m = 60, hx = 300;
+  g.fillStyle = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light' ? '#3a3126' : '#f6ecd9'; g.fillRect(0, 0, W, H); g.fillStyle = '#c9b79a'; g.fillRect(0, 330, W, 90);
+  for (let i = -1; i < 14; i++) { const gx = ((i * 60 - (G.x * m) % 60) + 60); g.fillStyle = 'rgba(0,0,0,.08)'; g.fillRect(gx, 330, 3, 90); }
+  const gate = hx + (COURSE - G.x) * m; if (gate < W + 40) { g.fillStyle = '#2e7d4f'; g.fillRect(gate, 220, 10, 110); g.fillRect(gate + 50, 220, 10, 110); for (let k = 0; k < 4; k++) g.fillRect(gate, 235 + k * 25, 60, 6); }
+  for (const o of G.obs) { const ox = hx + (o.x - G.x) * m; if (ox < -40 || ox > W + 40) continue; g.fillStyle = STUFF[o.k][1]; g.beginPath(); g.ellipse(ox, 330, 26, 16, 0, Math.PI, 0); g.fill(); }
+  const C = [hx, 170], R = 60, sc = R / 0.05; // the spoon: handle to the hand on the left, bowl tilted by phi about its centre of curvature
+  g.save(); g.translate(C[0], C[1]); g.rotate(-G.phi); g.strokeStyle = '#8d949c'; g.lineWidth = 9; g.lineCap = 'round'; g.beginPath(); g.arc(0, 0, R, Math.PI / 2 - SP.rim - 0.25, Math.PI / 2 + SP.rim + 0.25); g.stroke();
+  g.lineWidth = 7; g.beginPath(); g.moveTo(-R * Math.sin(SP.rim + 0.25), R * Math.cos(SP.rim + 0.25)); g.lineTo(-250, 70); g.stroke(); g.restore();
+  g.fillStyle = '#e2b48f'; g.beginPath(); g.ellipse(C[0] - 245 * Math.cos(G.phi) + 70 * Math.sin(G.phi) * 0, C[1] + 70 + 245 * Math.sin(G.phi), 30, 22, 0, 0, 7); g.fill();
+  let ex, ey, rot = G.psi; if (G.fall) { const T = G.fall.t; ex = Math.max(40, Math.min(W - 40, C[0] + Math.sin(G.fall.x) * SP.L * sc + Math.max(-0.6, Math.min(0.6, G.fall.vx)) * sc * 0.3 * T)); ey = Math.min(312, C[1] + Math.cos(G.fall.x) * SP.L * sc + 0.5 * 9.81 * sc * 0.25 * T * T); rot += T * 6; }
+  else { ex = C[0] + Math.sin(G.psi) * SP.L * sc; ey = C[1] + Math.cos(G.psi) * SP.L * sc; }
+  if (G.fall && ey >= 312) { g.fillStyle = '#f6c343'; g.beginPath(); g.ellipse(ex, 326, 30, 7, 0, 0, 7); g.fill(); g.fillStyle = '#f7f0e3'; g.beginPath(); g.ellipse(ex - 26, 318, 16, 10, 0.4, 0, 7); g.ellipse(ex + 28, 320, 14, 9, -0.3, 0, 7); g.fill(); }
+  else { g.save(); g.translate(ex, ey); g.rotate(-rot); g.fillStyle = '#f7f0e3'; g.strokeStyle = '#8a7a64'; g.lineWidth = 2; g.beginPath(); g.ellipse(0, 0, 34, 26, 0, 0, 7); g.fill(); g.stroke(); g.restore(); }
+  if (!G.end) { const near = G.obs.find((o) => !o.hit && o.x - G.x < 3.5); if (near) { g.fillStyle = '#15191e'; g.font = '600 26px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText(`${STUFF[near.k][0]} ahead!`, W / 2, 50); } }
+  const tt = document.getElementById('sp-t'), tx = document.getElementById('sp-x'); if (tt) tt.textContent = G.t.toFixed(1); if (tx) tx.textContent = Math.min(COURSE, Math.round(G.x)); }
+function spoonLoop() { let last = performance.now();
+  const tick = (now) => { if (S.screen !== 'spoon') return; const dt = Math.min(0.05, (now - last) / 1000); last = now;
+    if (!G.end) { for (let k = 0; k < 8 && !G.end; k++) spoonStep(dt / 8); if (G.end) return render(); } spoonDraw(); requestAnimationFrame(tick); };
+  requestAnimationFrame(tick); }
+function spoonFallAnim() { let last = performance.now(); const tick = (now) => { if (S.screen !== 'spoon' || !G.fall) return; G.fall.t += (now - last) / 1000; last = now; spoonDraw(); if (G.fall.t < 1.2) requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+function spoonPad() { const pad = document.getElementById('spad'); if (!pad) return; const dot = pad.querySelector('i');
+  const set = (ev) => { const r = pad.getBoundingClientRect(), fx = Math.max(-1, Math.min(1, ((ev.clientX - r.left) / r.width - 0.5) * 2)), fy = Math.max(0, Math.min(1, 1 - (ev.clientY - r.top) / r.height));
+    G.tilt = -fx * 0.7; G.want = fy * SP.vmax; dot.style.left = (50 + fx * 50) + '%'; dot.style.top = (100 - fy * 100) + '%'; dot.style.opacity = 1; };
+  pad.onpointerdown = (ev) => { pad.setPointerCapture(ev.pointerId); set(ev); }; pad.onpointermove = (ev) => { if (ev.buttons || ev.pointerType === 'touch') set(ev); };
+  pad.onpointerup = pad.onpointercancel = () => { G.tilt = 0; G.want = 0; dot.style.opacity = 0.35; dot.style.left = '50%'; dot.style.top = '100%'; }; }
+// ---- your eggs from a photo: tap the table line, the four tops and one egg's width; heights come out in mm
+const FIT_STEPS = [['Tap the table, left of the eggs', 'Right where the cups sit on it.'], ['Now the table, right of the eggs', 'Same line, the other end. This lets a tilted photo still measure straight.'],
+  ['Tap the very top of egg 1', 'The left-most egg. Tap the tip, not the middle.'], ['The top of egg 2', 'Next one along.'], ['The top of egg 3', 'Next one along.'], ['The top of egg 4', 'The right-most egg.'],
+  ['Tap the left side of egg 1', 'At its widest. This gives the photo its scale.'], ['And the right side of egg 1', 'At the same height.']];
+let FT = { url: null, w: 0, h: 0, pts: [] };
+function ftHow() { return `<svg class="stand" viewBox="0 0 340 150" role="img" aria-label="four eggs in cups in a row, photographed from the side"><line x1="10" x2="330" y1="120" y2="120" stroke="var(--soft)" stroke-width="2"/>
+  ${[70, 140, 210, 280].map((x, i) => `<path d="M${x - 24} 120 l5 -26 h38 l5 26z" fill="#c9b79a"/><ellipse cx="${x}" cy="${72 - [0, 3, 1, 4][i]}" rx="20" ry="27" fill="var(--shell)" stroke="var(--soft)" stroke-width="1.5"/><circle cx="${x}" cy="${45 - [0, 3, 1, 4][i]}" r="4" fill="var(--yolk)"/><text x="${x}" y="142" text-anchor="middle" font-size="13" fill="var(--soft)">${i + 1}</text>`).join('')}
+  <circle cx="22" cy="120" r="4" fill="var(--e)"/><circle cx="318" cy="120" r="4" fill="var(--e)"/></svg><p class="soft small">You'll tap the blue dots (the table), the amber dots (each egg's tip), then both sides of egg 1.</p>`; }
+function ftMarks() { const r = FT.w / 90, c = ['var(--e)', 'var(--e)', 'var(--yolk)', 'var(--yolk)', 'var(--yolk)', 'var(--yolk)', 'var(--k)', 'var(--k)'], P = FT.pts;
+  return `<svg class="ftsvg" viewBox="0 0 ${FT.w} ${FT.h}" preserveAspectRatio="none">${P.length >= 2 ? `<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="#2f7cf6" stroke-width="${r / 3}" stroke-dasharray="${r} ${r / 2}"/>` : ''}
+    ${P.map(([x, y], i) => `<circle cx="${x}" cy="${y}" r="${r}" fill="none" stroke="${c[i]}" stroke-width="${r / 3}"/><circle cx="${x}" cy="${y}" r="${r / 5}" fill="${c[i]}"/>${i >= 2 && i < 6 ? `<text x="${x}" y="${y - r * 1.6}" text-anchor="middle" font-size="${r * 2}" fill="#fff" stroke="#000" stroke-width="${r / 8}" font-weight="800">${i - 1}</text>` : ''}`).join('')}</svg>`; }
+function ftMeasure() { const [a, b] = FT.pts, dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy); if (L < FT.w * 0.05) return null;
+  const u = [dx / L, dy / L], nrm = u[0] >= 0 ? [u[1], -u[0]] : [-u[1], u[0]]; // the normal that points up the photo
+  const up = (p) => (p[0] - a[0]) * nrm[0] + (p[1] - a[1]) * nrm[1], wpx = Math.abs((FT.pts[7][0] - FT.pts[6][0]) * u[0] + (FT.pts[7][1] - FT.pts[6][1]) * u[1]);
+  if (wpx < 4) return null; const mm = S.eggW / wpx, h = FT.pts.slice(2, 6).map((p) => up(p) * mm), top = Math.max(...h);
+  const rock = h[0] - h[1] - h[2] + h[3]; // a rigid board tilts to sit on any three; this is how far the fourth misses
+  return { h: h.map((x) => +x.toFixed(1)), gap: h.map((x) => +(top - x).toFixed(2)), rock: +rock.toFixed(1), mmpx: mm, err: +(Math.max(0.3, mm * FT.w / (FT.dispW || FT.w))).toFixed(1) }; } // a tap lands within about one screen pixel
+function rockTxt(m) { const r = Math.abs(m.rock), pair = m.rock > 0 ? '1 and 4' : '2 and 3', other = m.rock > 0 ? '2 and 3' : '1 and 4';
+  return r <= m.err ? `The board can tilt to rest on all four at once, so they share the load fairly evenly.`
+    : `The board tilts to rest on any three eggs, but it can't reach all four: eggs ${pair} (corner to corner) stand <b>${r.toFixed(1)} mm</b> prouder than eggs ${other}. So the board rocks on eggs ${pair}, and they take more of the load until the cups give.`; }
+function ftResult() { const m = ftMeasure(); if (!m) return `<div class="note small">Those marks don't measure: the two table marks need to be further apart, and egg 1's sides on either side of it. Undo and try again.</div>`;
+  const spread = Math.max(...m.gap), odd = m.h.some((x) => x < 20 || x > 120) || spread > 15;
+  return `<h2>Your eggs</h2>${fitView(m)}
+    <p>${spread < m.err ? `They stand almost exactly level, within ${m.err} mm.` : `Egg ${m.h.indexOf(Math.max(...m.h)) + 1} stands tallest; the lowest is ${spread.toFixed(1)} mm below it.`} ${rockTxt(m)} <span class="soft">(Each height is good to about ${m.err} mm. The close-up makes it better.)</span></p>
+    ${odd ? `<div class="note small">These heights look unusual for eggs in cups. Check the marks, or the width below.</div>` : ''}
+    <label class="small">Egg 1's width in mm, if you measured it <input type="number" inputmode="decimal" id="eggW" value="${esc(S.eggW)}"></label>
+    <p class="soft small">44 mm is a usual large egg (an assumption); a ruler makes it exact.</p>
+    <button class="btn" data-act="ftuse" style="background:var(--yolk);color:#15191e">Simulate my eggs</button>
+    <p class="soft small">Under the board: eggs 1 and 2 at the front, 3 and 4 behind, in the same order as the photo.</p>`; }
+function fitView(m) { const top = Math.max(...m.h), sc = Math.min(6, 30 / Math.max(1, Math.max(...m.gap))); // differences drawn larger so they show
+  return `<svg class="stand pop" viewBox="0 0 340 170" role="img" aria-label="your four eggs, at their measured heights">${[60, 130, 210, 280].map((x, i) => { const d = (top - m.h[i]) * sc;
+    return `<g style="animation-delay:${i * 0.12}s"><ellipse cx="${x}" cy="${86 + d}" rx="22" ry="30" fill="var(--shell)" stroke="var(--soft)" stroke-width="1.5"/><path d="M${x - 26} 140 l5 -28 h42 l5 28z" fill="#c9b79a"/><text x="${x}" y="160" text-anchor="middle" font-size="12" fill="var(--soft)">${m.h[i].toFixed(1)} mm</text></g>`; }).join('')}
+    <line x1="20" x2="320" y1="56" y2="56" stroke="var(--yolk)" stroke-dasharray="4 4"/><text x="320" y="50" text-anchor="end" font-size="11" fill="var(--soft)">tallest${sc > 1.05 ? ` · differences drawn ${sc.toFixed(0)}× bigger` : ''}</text></svg>`; }
+function ftLoupe() { const cv = document.getElementById('ftloupe'), im = document.getElementById('ftimg'); if (!cv || !im || !FT.pts.length) return;
+  const draw = () => { const p = FT.pts[FT.pts.length - 1], R = FT.w / 10, x0 = p[0] - R, y0 = p[1] - R / 2, g = cv.getContext('2d'); g.fillStyle = '#000'; g.fillRect(0, 0, 600, 300);
+    g.drawImage(im, x0, y0, 2 * R, R, 0, 0, 600, 300); g.strokeStyle = '#ffcc33'; g.lineWidth = 2; g.beginPath(); g.moveTo(300, 120); g.lineTo(300, 180); g.moveTo(270, 150); g.lineTo(330, 150); g.stroke();
+    cv.onclick = (ev) => { const r = cv.getBoundingClientRect(); p[0] = x0 + (ev.clientX - r.left) / r.width * 2 * R; p[1] = y0 + (ev.clientY - r.top) / r.height * R; render(); }; };
+  if (im.complete && im.naturalWidth) draw(); else im.addEventListener('load', draw); }
+function hist(data, marks) { const max = Math.max(...data, ...marks.map((m) => m.v)) + 1, bins = Array(max + 1).fill(0); data.forEach((d) => bins[d]++); const top = Math.max(...bins);
+  const W = 340, H = 150, bw = (W - 20) / (max + 1);
+  return `<svg class="stand" viewBox="0 0 ${W} ${H + 34}" role="img" aria-label="how many books simulated eggs held">${bins.map((c, i) => `<rect x="${10 + i * bw + 1}" y="${H - c / top * (H - 10)}" width="${Math.max(1, bw - 2)}" height="${c / top * (H - 10)}" rx="2" fill="var(--shell)" stroke="var(--soft)" stroke-width=".6"/>`).join('')}
+    ${marks.map((m, j) => `<line x1="${10 + (m.v + 0.5) * bw}" x2="${10 + (m.v + 0.5) * bw}" y1="4" y2="${H}" stroke="${m.c}" stroke-width="3"/><text x="${Math.min(W - 40, Math.max(30, 10 + (m.v + 0.5) * bw))}" y="${H + 16 + j * 14}" text-anchor="middle" font-size="12" fill="${m.c}">${m.t}</text>`).join('')}
+    <line x1="10" x2="${W - 10}" y1="${H}" y2="${H}" stroke="var(--soft)"/></svg>`; }
+function simView(eggs) { // the stand, each egg coloured by how close it is to cracking
+  const W = 340; return `<svg class="stand" viewBox="0 0 ${W} 210" role="img" aria-label="simulated eggs">${[60, 130, 210, 280].map((x, i) => { const r = Math.min(1, eggs.f[i] / eggs.str[i]), c = eggs.cracked === i ? 'var(--bad)' : `color-mix(in srgb, var(--yolk) ${Math.round(r * 100)}%, var(--shell))`;
+    return `<ellipse cx="${x}" cy="168" rx="17" ry="24" fill="${c}" stroke="var(--soft)" stroke-width="1.5"/>${eggs.cracked === i ? `<path d="M${x - 10} 158 l6 6 -4 5 7 6" stroke="#fff" stroke-width="2.5" fill="none"/>` : ''}<text x="${x}" y="208" text-anchor="middle" font-size="12" fill="var(--soft)">${(eggs.f[i] / 9.81).toFixed(1)} kg</text>`; }).join('')}
+    <rect x="30" y="134" width="280" height="8" rx="3" fill="#a07850"/>${Array.from({ length: Math.min(eggs.books, 14) }, (_, i) => `<rect x="${45 + (i % 2 ? 4 : -4) + eggs.cx * 600}" y="${132 - (i + 1) * 9}" width="250" height="8" rx="2" fill="${['#c0504d', '#4f81bd', '#9bbb59', '#8064a2', '#f79646'][i % 5]}"/>`).join('')}</svg>`; }
+function med(a) { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length / 2)]; }
+function pct(a, q) { const b = a.slice().sort((x, y) => x - y); return b[Math.floor(b.length * q)]; }
+function stepUp() { return S.lab !== 'eng' ? `<button class="btn alt small" data-act="stepup" style="min-height:44px;font-weight:400">Step up to the Engineer's lab</button>` : ''; }
+function table(rs) { return `<table><tr><th>when</th><th>lab</th><th>guess</th><th>held</th></tr>${rs.map((r) => `<tr><td>${esc(r.when)}</td><td>${esc(r.lab)}</td><td>${esc(r.guess)}</td><td>${esc(r.held)}</td></tr>`).join('')}</table>`; }
+function scaleF() { const r = num(S.nickel); return r > 0 ? 20 / r : NaN; }
+function used(i) { const b = S.books[i]; if (!b) return NaN; const a = num(b.a), c = num(b.b), f = isFinite(scaleF()) ? scaleF() : 1; const v = isFinite(a) && isFinite(c) ? (a + c) / 2 : isFinite(a) ? a : c; return v * f; }
+function tot(n) { const f = isFinite(scaleF()) ? scaleF() : 1; let g = (num(S.boardG) || 0) * f, e2 = 1; for (let i = 0; i < n; i++) { const b = S.books[i] || {}, a = num(b.a), c = num(b.b); g += used(i) || 0; e2 += isFinite(a) && isFinite(c) ? Math.max(1, Math.abs(a - c) / 2) ** 2 : 25; }
+  return { kg: g / 1000, err: Math.sqrt(e2 + (g * 0.002) ** 2) / 1000 }; } // reading spreads, plus 0.2% for the scale (an assumption)
+function clock() { const s = Math.round((Date.now() - (S.t0 || Date.now())) / 1000); return String(Math.floor(s / 60)).padStart(2, '0') + ':' + String(s % 60).padStart(2, '0'); }
+function now() { const d = new Date(); return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' }); }
+function record() { const eng = S.lab === 'eng'; const t = eng ? tot(S.n) : null, hb = S.end === 'cracked' ? S.n - 1 : S.n, held = eng ? t.kg.toFixed(2) + ' kg' + (S.end === 'cracked' ? ' (cracked)' : '') : hb + (hb === 1 ? ' book' : ' books') + ' ≈ ' + kg1((S.end === 'cracked' ? S.n - 1 : S.n) * bookKg()) + ' kg' + (S.end === 'cracked' ? ' (then cracked)' : '');
+  runs.push({ when: now(), lab: lab().name, guess: eng ? S.pred + (S.pm ? ' ± ' + S.pm : '') + ' kg' : S.guess + (S.guess === 1 ? ' book' : ' books'), held, surprise: S.surprise || '', drop: S.drop ? S.dropGuess + ' → ' + S.drop : '' }); save(); }
+function text(r) { return `Egg Lab (${r.lab}), ${r.when}: guessed ${r.guess}, held ${r.held}.${r.surprise ? ' Surprised: ' + r.surprise + '.' : ''}${r.drop ? ' Drop: ' + r.drop + '.' : ''}`; }
+function csv() { const f = isFinite(scaleF()) ? scaleF() : 1; return ['step,book,grams_read_1,grams_read_2,grams_used,total_kg', `board,,${S.boardG},,${Math.round((num(S.boardG) || 0) * f)},`].concat(S.books.slice(0, S.n).map((b, i) => `book,${i + 1},${b.a},${b.b},${Math.round(used(i))},${tot(i + 1).kg.toFixed(3)}`)).concat([`end,${S.end},,,,${tot(S.n).kg.toFixed(3)}`, `prediction,${S.pred},${S.pm},,,`, `scale_check_20g_read,${S.nickel},,,,`]).join('\n'); }
+function copy(t) { const out = document.getElementById('copied'); const done = () => { if (out) out.textContent = 'Copied. Paste it into a message.'; };
+  try { navigator.clipboard.writeText(t).then(done, () => show(t)); } catch (e) { show(t); }
+  function show(x) { if (out) out.innerHTML = `Copy didn't work here; select this and copy it:<br><textarea style="width:100%;min-height:90px">${esc(x)}</textarea>`; } }
+
+function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'hold') { holdDraw(); holdTouch(); holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
+function bind() {
+  const app = document.getElementById('app');
+  app.onclick = (ev) => { const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
+    if (d.go) return go(d.go);
+    if (d.lab) { S.lab = d.lab; save(); return render(); }
+    if (d.tick) { S.ticks[+d.tick] = !S.ticks[+d.tick]; save(); return render(); }
+    if (d.surprise) { S.surprise = d.surprise; if (runs.length) runs[runs.length - 1].surprise = d.surprise; save(); return render(); }
+    if (d.dropguess) { S.dropGuess = d.dropguess.replace(' survives', ''); save(); return render(); }
+    if (d.drop) { S.drop = d.drop; if (runs.length) runs[runs.length - 1].drop = S.dropGuess + ' → ' + d.drop; save(); return render(); }
+    if (d.method) { S.method = d.method; save(); return render(); }
+    switch (d.act) {
+      case 'start': S.end = null; S.n = 0; return go(S.lab === 'eng' ? 'epredict' : 'guess');
+      case 'g-': S.guess = Math.max(0, S.guess - 1); save(); return render();
+      case 'g+': S.guess = Math.min(60, S.guess + 1); save(); return render();
+      case 'lock': S.guessAt = Date.now(); return go('setup');
+      case 'add': S.n++; save(); return render();
+      case 'undo': S.n = Math.max(0, S.n - 1); save(); return render();
+      case 'crack': S.end = 'cracked'; record(); return go('reveal');
+      case 'held': S.end = 'held'; record(); return go('reveal');
+      case 'copy': return copy(text(runs[runs.length - 1] || { lab: lab().name, when: now(), guess: S.guess, held: S.n }));
+      case 'copyall': return copy(runs.map(text).join('\n'));
+      case 'wipe': runs = []; save(); return render();
+      case 'finish': return go('done');
+      case 'again': { const keep = { lab: S.lab, bookG: S.bookG, books: S.books, boardG: S.boardG, nickel: S.nickel, fit: S.fit, eggW: S.eggW }; S = Object.assign(fresh(), keep); return go(S.lab === 'eng' ? 'epredict' : 'guess'); }
+      case 'stepup': S.lab = 'eng'; if (!S.pred) S.pred = String(kg1(S.guess * bookKg())); S.n = 0; S.end = null; return go('epredict');
+      case 'elock': S.predAt = Date.now(); return go('ecal');
+      case 'addbook': S.books.push({ a: '', b: '' }); save(); return render();
+      case 'estart': S.n = 0; S.end = null; S.t0 = Date.now(); S.log = [`00:00  board ${Math.round((num(S.boardG) || 0) * (isFinite(scaleF()) ? scaleF() : 1))} g`]; return go('estack');
+      case 'eadd': S.log.push(`${clock()}  +book ${S.n + 1} ${Math.round(used(S.n)) || '?'} g → ${tot(S.n + 1).kg.toFixed(2)} kg`); S.n++; save(); return render();
+      case 'eundo': if (S.n) { S.n--; S.log.push(`${clock()}  took book ${S.n + 1} off`); } save(); return render();
+      case 'ecrack': S.end = 'cracked'; S.log.push(`${clock()}  CRACK at ${tot(S.n).kg.toFixed(2)} kg`); record(); return go('ereveal');
+      case 'eheld': S.end = 'held'; S.log.push(`${clock()}  stopped, all whole`); record(); return go('ereveal');
+      case 'copycsv': return copy(csv());
+      case 'sadd': simAdd(SE); return render();
+      case 'snew': SE = newEggs(); return render();
+      case 'sbatch': S.batch = simBatch(1000); return render();
+      case 'fitgo': return go('fit');
+      case 'spoon': spoonNew(); return go('spoon');
+      case 'hold': H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion' }; return go('hold');
+      case 'holdgo': holdStart(); return;
+      case 'ftundo': FT.pts.pop(); return render();
+      case 'ftnew': if (FT.pts.length) { FT.pts = []; return render(); } if (FT.url) URL.revokeObjectURL(FT.url); FT = { url: null, w: 0, h: 0, pts: [] }; return render();
+      case 'ftuse': { const m = ftMeasure(); if (!m) return; S.fit = { h: m.h, gap: m.gap, rock: m.rock, err: m.err, width: S.eggW }; S.batch = null; SE = newEggs(); return go('sim'); }
+      case 'unfit': S.fit = null; S.batch = null; SE = newEggs(); save(); return render();
+    } };
+  if (!app.dataset.once) { app.dataset.once = 1; // listeners added once, not on every render
+  app.addEventListener('click', (ev) => { const im = ev.target.closest('.ftwrap'); if (!im || FT.pts.length >= 8) return; const r = im.getBoundingClientRect();
+    FT.dispW = r.width; FT.pts.push([(ev.clientX - r.left) / r.width * FT.w, (ev.clientY - r.top) / r.height * FT.h]); render(); });
+  app.addEventListener('change', (ev) => { if (ev.target.id === 'eggW') { S.eggW = ev.target.value; save(); return render(); } if (ev.target.id !== 'ftfile' || !ev.target.files[0]) return;
+    const url = URL.createObjectURL(ev.target.files[0]), im = new Image(); im.onload = () => { FT = { url, w: im.naturalWidth, h: im.naturalHeight, pts: [] }; render(); }; im.src = url; });
+  app.oninput = (ev) => { const t = ev.target, d = t.dataset;
+    if (t.id && t.id !== 'ftfile') S[t.id] = t.value; if (t.id === 'bookG') S.batch = null; if (d.egg) S.eggs[+d.egg] = t.value; if (d.ba) S.books[+d.ba].a = t.value; if (d.bb) S.books[+d.bb].b = t.value; save();
+    if (['pred'].includes(t.id)) { const b = app.querySelector('[data-act=elock]'); if (b) b.disabled = !(num(S.pred) > 0); } };
+  // live numbers update in place, so typing and moving between boxes never loses focus
+  const live = () => { const f = scaleF(), sn = document.getElementById('scaleNote');
+    if (sn) sn.innerHTML = isFinite(f) ? `Your scale reads <b>${kg1(Math.abs(1 / f - 1) * 1000) / 10}% ${1 / f >= 1 ? 'high' : 'low'}</b>. Every weight is corrected for it.` : 'No check yet: weights are used as read.';
+    S.books.forEach((b, i) => { const c = document.getElementById('used' + i); if (c) c.textContent = isFinite(used(i)) ? Math.round(used(i)) : '–'; });
+    const st = app.querySelector('[data-act=estart]'); if (st) st.disabled = !S.books.some((b, i) => isFinite(used(i)));
+    const th = document.getElementById('thick'), m = num(S.shellG), a = num(S.area); if (th) th.innerHTML = (m > 0 && a > 0 ? `About <b>${(m / (a * 2.24) * 10).toFixed(2)} mm</b> thick.` : 'Type a mass to see the thickness.') + ' <span class="soft">70 cm² is a rough area for a large egg (an assumption: measure yours if you can).</span>'; };
+  app.addEventListener('input', live);
+  document.addEventListener('keydown', (ev) => { if (S.screen !== 'spoon' || G.end) return; const k = ev.key; if (k === 'ArrowLeft') G.tilt = Math.min(0.7, G.tilt + 0.12); else if (k === 'ArrowRight') G.tilt = Math.max(-0.7, G.tilt - 0.12);
+    else if (k === 'ArrowUp') G.want = Math.min(SP.vmax, G.want + 0.2); else if (k === 'ArrowDown') G.want = Math.max(0, G.want - 0.2); else return; ev.preventDefault(); }); }
+}
+render();
+}
+</script></body></html>
