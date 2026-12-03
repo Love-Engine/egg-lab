@@ -7,7 +7,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003; // a large egg: 57 x 44 mm, a little wider toward its blunt end (ASSUMED)
 const NU = 0.0116 / 1134.1; // egg white, from the efficiency engine's Melange egg_white
 const N = 64, EXT = 0.26, DX = EXT / N; // the liquid's grid: 64 x 64 cells over 26 cm, about 4 mm a cell
-const H_CAP = 0.004; // the thickness used for the flow law is capped: past a few mm the splash is fast and inertial, not slow and viscous (ASSUMED)
+const H_CAP = 0.004;
+const NU_THICK = NU * 25, THICK_SHARE = 0.6; // an egg has two whites: a thick one that mounds round the yolk and a thin one that runs. ASSUMED: thick is 60% of it and 25 times as viscous; set by the owner's photo of a cracked egg, 2026-12-03 // the thickness used for the flow law is capped: past a few mm the splash is fast and inertial, not slow and viscous (ASSUMED)
 
 function eggRadius(y) { const L = EGG_L, B = EGG_B, w = EGG_W, q = (L * L - 4 * y * y) / (L * L + 8 * w * y + 4 * w * w); return q > 0 ? B / 2 * Math.sqrt(q) : 0; }
 
@@ -40,22 +41,22 @@ export function createEggDrop(container) {
   const yolkMat = new THREE.MeshPhysicalMaterial({ color: 0xf29a12, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.4, envMapIntensity: 0.6 });
 
   // the liquid: a heightfield h (m) on the grid; drawn on a finer mesh
-  const h = new Float32Array(N * N), stop = new Float32Array(N * N);
+  const h = new Float32Array(N * N), stop = new Float32Array(N * N), hk = new Float32Array(N * N), stopK = new Float32Array(N * N); // h: thin white, hk: thick white
   // the white is drawn by a small shader that reads its thickness: edges finer than the grid, a rounded rim, reflections that follow the surface
-  const hData = new Uint16Array(N * N), hTex = new THREE.DataTexture(hData, N, N, THREE.RedFormat, THREE.HalfFloatType);
+  const hData = new Uint16Array(N * N * 2), hTex = new THREE.DataTexture(hData, N, N, THREE.RGFormat, THREE.HalfFloatType);
   hTex.magFilter = hTex.minFilter = THREE.LinearFilter; hTex.needsUpdate = true;
   const fluidMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
     uniforms: { hTex: { value: hTex }, texel: { value: 1 / N }, cellM: { value: DX }, sunDir: { value: new THREE.Vector3(-0.25, 0.6, 0.15).normalize() }, rimDir: { value: new THREE.Vector3(0.05, 0.35, -0.6).normalize() } },
     vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform sampler2D hTex; uniform float texel, cellM; uniform vec3 sunDir, rimDir; varying vec2 vUv; varying vec3 vW;
-      float H(vec2 u){ return texture2D(hTex, u).r; }
+      float H(vec2 u){ return texture2D(hTex, u).r; } float K(vec2 u){ return texture2D(hTex, u).g; }
       void main(){ float hh = H(vUv); float a = smoothstep(0.55, 1.05, hh); if (a < 0.01) discard; // hh in mm
         float sx = (H(vUv + vec2(texel,0.)) - H(vUv - vec2(texel,0.))) * 0.001 / (2.0*cellM) * 2.2, sz = (H(vUv - vec2(0.,texel)) - H(vUv + vec2(0.,texel))) * 0.001 / (2.0*cellM) * 2.2;
         vec3 n = normalize(vec3(-sx, 1.0, -sz)), V = normalize(cameraPosition - vW), r = reflect(-V, n);
         float fres = 0.025 + 0.975 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
         vec3 sky = mix(vec3(0.30,0.32,0.36), vec3(0.92,0.95,1.0), smoothstep(-0.05, 0.7, r.y));
         float spec = pow(max(dot(r, sunDir), 0.0), 220.0) * 3.0 + pow(max(dot(r, rimDir), 0.0), 120.0) * 1.6;
-        float milk = clamp(hh / 9.0, 0.06, 0.42); vec3 body = vec3(0.95, 0.95, 0.9);
+        float milk = clamp(hh / 9.0 + K(vUv) / 14.0, 0.06, 0.5); vec3 body = vec3(0.95, 0.95, 0.9);
         vec3 col = body * milk + sky * fres * 1.4 + vec3(spec); float alpha = a * clamp(milk + fres * 1.2 + spec, 0.0, 0.96);
         gl_FragColor = vec4(col / max(alpha, 0.001) * a, alpha); }` });
   const fluidGeo = new THREE.PlaneGeometry(EXT, EXT); fluidGeo.rotateX(-Math.PI / 2);
@@ -67,27 +68,31 @@ export function createEggDrop(container) {
   let S = null, egg = null, pieces = [], dropsState = [];
   const cell = (x, z) => { const i = Math.floor((x + EXT / 2) / DX), j = Math.floor((z + EXT / 2) / DX); return i >= 0 && j >= 0 && i < N && j < N ? j * N + i : -1; };
   const hAt = (x, z) => { const fx = (x + EXT / 2) / DX - 0.5, fz = (z + EXT / 2) / DX - 0.5, i = Math.max(0, Math.min(N - 2, Math.floor(fx))), j = Math.max(0, Math.min(N - 2, Math.floor(fz))), u = Math.min(1, Math.max(0, fx - i)), v = Math.min(1, Math.max(0, fz - j));
-    return (h[j * N + i] * (1 - u) + h[j * N + i + 1] * u) * (1 - v) + (h[(j + 1) * N + i] * (1 - u) + h[(j + 1) * N + i + 1] * u) * v; };
-  function deposit(x, z, vol, radius) { let wsum = 0; const ws = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const cx = (i + 0.5) * DX - EXT / 2, cz = (j + 0.5) * DX - EXT / 2, d2 = (cx - x) ** 2 + (cz - z) ** 2;
+    const T = (k) => h[k] + hk[k]; return (T(j * N + i) * (1 - u) + T(j * N + i + 1) * u) * (1 - v) + (T((j + 1) * N + i) * (1 - u) + T((j + 1) * N + i + 1) * u) * v; };
+  function deposit(x, z, vol, radius, arr = h) { let wsum = 0; const ws = []; for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const cx = (i + 0.5) * DX - EXT / 2, cz = (j + 0.5) * DX - EXT / 2, d2 = (cx - x) ** 2 + (cz - z) ** 2;
       if (d2 < 9 * radius * radius) { const w = Math.exp(-d2 / (radius * radius)); ws.push([j * N + i, w]); wsum += w; } }
-    if (!wsum) { const c = cell(x, z); if (c >= 0) h[c] += vol / (DX * DX); return; } for (const [c, w] of ws) h[c] += vol * w / wsum / (DX * DX); }
+    if (!wsum) { const c = cell(x, z); if (c >= 0) arr[c] += vol / (DX * DX); return; } for (const [c, w] of ws) arr[c] += vol * w / wsum / (DX * DX); }
+  const streaks = (x, z, vol, R) => { const n = 4 + Math.floor(R() * 3); for (let k = 0; k < n; k++) { const a = R() * 6.283, len = 0.035 + R() * 0.045; // the thin white thrown out in fingers at the moment of impact
+      for (let q = 1; q <= 8; q++) { const d = len * q / 8; deposit(x + Math.cos(a) * d + (R() - 0.5) * 0.003, z + Math.sin(a) * d + (R() - 0.5) * 0.003, vol / n / 8, 0.0035); } } };
+  const depositBoth = (x, z, vol, r) => { deposit(x, z, vol * THICK_SHARE, r * 0.8, hk); deposit(x, z, vol * (1 - THICK_SHARE), r * 1.2, h); };
   // flow: d h / dt = div( g h^3 / (3 nu) grad h ), and a thin film stops where the floor holds it (its edge pins at about 2.5 mm, varying cell to cell)
   const fx = new Float32Array(N * N), fz = new Float32Array(N * N);
-  function flow(dtFrame) { let t = 0, steps = 0;
-    while (t < dtFrame && steps < 140) { let Dmax = 1e-9; for (let k = 0; k < N * N; k++) { const hc = Math.min(h[k], H_CAP); const D = G * hc * hc * hc / (3 * NU); if (D > Dmax) Dmax = D; }
+  function flow(dtFrame, F = h, ST = stop, nu = NU) { let t = 0, steps = 0;
+    const flux = (a, b) => { const ha = F[a], hb = F[b]; if (ha === hb) return 0; const [hi, lo, lc] = ha > hb ? [ha, hb, b] : [hb, ha, a];
+      if (lo < 1e-5 && hi < ST[lc]) return 0; /* a thin edge does not creep onto dry floor */ const hm = Math.min((ha + hb) / 2, H_CAP); return G * hm * hm * hm / (3 * nu) * (ha - hb); };
+    while (t < dtFrame && steps < 140) { let Dmax = 1e-9; for (let k = 0; k < N * N; k++) { const hc = Math.min(F[k], H_CAP); const D = G * hc * hc * hc / (3 * nu); if (D > Dmax) Dmax = D; }
       const dt = Math.min(dtFrame - t, 0.22 * DX * DX / Dmax); fx.fill(0); fz.fill(0);
-      for (let j = 0; j < N; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i, b = a + 1; fx[a] = flux(a, b); }
-      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N; i++) { const a = j * N + i, b = a + N; fz[a] = flux(a, b); }
-      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * N + i; let dh = 0; if (i < N - 1) dh -= fx[a]; if (i > 0) dh += fx[a - 1]; if (j < N - 1) dh -= fz[a]; if (j > 0) dh += fz[a - N]; h[a] = Math.max(0, h[a] + dh * dt / (DX * DX)); }
+      for (let j = 0; j < N; j++) for (let i = 0; i < N - 1; i++) { const a = j * N + i; fx[a] = flux(a, a + 1); }
+      for (let j = 0; j < N - 1; j++) for (let i = 0; i < N; i++) { const a = j * N + i; fz[a] = flux(a, a + N); }
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const a = j * N + i; let dh = 0; if (i < N - 1) dh -= fx[a]; if (i > 0) dh += fx[a - 1]; if (j < N - 1) dh -= fz[a]; if (j > 0) dh += fz[a - N]; F[a] = Math.max(0, F[a] + dh * dt / (DX * DX)); }
       t += dt; steps++; } }
-  function flux(a, b) { const ha = h[a], hb = h[b]; if (ha === hb) return 0; const [hi, lo, lc] = ha > hb ? [ha, hb, b] : [hb, ha, a];
-    if (lo < 1e-5 && hi < stop[lc]) return 0; // a thin edge does not creep onto dry floor
-    const hm = Math.min((ha + hb) / 2, H_CAP); return G * hm * hm * hm / (3 * NU) * (ha - hb) / DX * DX; }
   const hs = new Float32Array(N * N), tmp = new Float32Array(N * N);
-  function smoothed() { hs.set(h); for (let pass = 0; pass < 2; pass++) { for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0, w = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; const ww = (di ? 1 : 2) * (dj ? 1 : 2); s += hs[jj * N + ii] * ww; w += ww; } tmp[j * N + i] = s / w; } hs.set(tmp); } }
+  const hks = new Float32Array(N * N);
+  function blur(A) { for (let pass = 0; pass < 2; pass++) { for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0, w = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; const ww = (di ? 1 : 2) * (dj ? 1 : 2); s += A[jj * N + ii] * ww; w += ww; } tmp[j * N + i] = s / w; } A.set(tmp); } }
+  function smoothed() { for (let k = 0; k < N * N; k++) { hs[k] = h[k] + hk[k]; hks[k] = hk[k]; } blur(hks); return; for (let pass = 0; pass < 2; pass++) { for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0, w = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; const ww = (di ? 1 : 2) * (dj ? 1 : 2); s += hs[jj * N + ii] * ww; w += ww; } tmp[j * N + i] = s / w; } hs.set(tmp); } }
   const hsAt = (x, z) => { const fx = (x + EXT / 2) / DX - 0.5, fz = (z + EXT / 2) / DX - 0.5, i = Math.max(0, Math.min(N - 2, Math.floor(fx))), j = Math.max(0, Math.min(N - 2, Math.floor(fz))), u = Math.min(1, Math.max(0, fx - i)), v = Math.min(1, Math.max(0, fz - j));
     return (hs[j * N + i] * (1 - u) + hs[j * N + i + 1] * u) * (1 - v) + (hs[(j + 1) * N + i] * (1 - u) + hs[(j + 1) * N + i + 1] * u) * v; };
-  function drawFluid() { smoothed(); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) hData[(N - 1 - j) * N + i] = THREE.DataUtils.toHalfFloat(hs[j * N + i] * 1000); hTex.needsUpdate = true; }
+  function drawFluid() { smoothed(); blur(hs); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = ((N - 1 - j) * N + i) * 2; hData[o] = THREE.DataUtils.toHalfFloat(hs[j * N + i] * 1000); hData[o + 1] = THREE.DataUtils.toHalfFloat(hks[j * N + i] * 1000); } hTex.needsUpdate = true; }
 
   // the egg: a lathe, cut into cells around where it hits; each cell is a piece of shell with its pale membrane inside
   function buildEgg(R, impactLocal) { const pts = []; for (let k = 0; k <= 90; k++) { const y = -EGG_L / 2 + EGG_L * k / 90; pts.push(new THREE.Vector2(Math.max(1e-5, eggRadius(y)), y)); }
@@ -116,9 +121,10 @@ export function createEggDrop(container) {
     return { group, list }; }
 
   function start(d) { // d comes from dropNew: out, h, yolkBurst, yolkOut, side, R, endFirst
-    if (egg) scene.remove(egg.group); for (const p of pieces) scene.remove(p.piece); pieces = []; h.fill(0); dropsState = []; drops.count = 0;
+    if (egg) scene.remove(egg.group); for (const p of pieces) scene.remove(p.piece); pieces = []; h.fill(0); hk.fill(0); dropsState = []; drops.count = 0;
     const R = d.R, ph = [R() * 6.28, R() * 6.28, R() * 6.28, R() * 6.28]; // where the floor holds the edge: smooth from place to place, so the puddle's edge wanders gently
-    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) stop[j * N + i] = 0.0062 + 0.0004 * (Math.sin(i * 0.31 + ph[0]) * Math.cos(j * 0.27 + ph[1]) + 0.6 * Math.sin((i + j) * 0.53 + ph[2]) * Math.sin((i - j) * 0.41 + ph[3]));
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) stopK[j * N + i] = 0.0072 + 0.0004 * Math.sin(i * 0.2 + ph[0]) * Math.cos(j * 0.23 + ph[1]); // the thick white holds a mound
+    for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) stop[j * N + i] = 0.0024 + 0.0011 * (Math.sin(i * 0.31 + ph[0]) * Math.cos(j * 0.27 + ph[1]) + 0.6 * Math.sin((i + j) * 0.53 + ph[2]) * Math.sin((i - j) * 0.41 + ph[3])) + 0.0009 * Math.sin(i * 1.3 + ph[1] * 3) * Math.sin(j * 1.1 + ph[2] * 3); /* finer roughness lets the thin white run out in fingers */
     const endFirst = d.out === 'splat' ? false : !!d.endFirst;
     const impactLocal = endFirst ? new THREE.Vector3(0, -EGG_L / 2, 0) : new THREE.Vector3(-eggRadius(0.004), 0.004, 0);
     egg = buildEgg(R, impactLocal); scene.add(egg.group);
@@ -136,14 +142,14 @@ export function createEggDrop(container) {
       for (const p of egg.list) { const wp = p.piece.getWorldPosition(new THREE.Vector3()), wq = p.piece.getWorldQuaternion(new THREE.Quaternion()); egg.group.remove(p.piece); scene.add(p.piece); p.piece.position.copy(wp); p.piece.quaternion.copy(wq);
         const dir = new THREE.Vector3(wp.x, 0, wp.z); if (dir.length() < 1e-4) dir.set(R() - 0.5, 0, R() - 0.5); dir.normalize(); const sp = (0.06 + R() * 0.16) * (p.near < 0.015 ? 1.5 : 1) * Math.sqrt(Math.min(2, d.h)); /* the membrane drags the pieces: they tumble near, they do not scatter */
         p.v = dir.multiplyScalar(sp).add(new THREE.Vector3(0, 0.06 + R() * 0.2 * Math.sqrt(Math.min(2, d.h)), 0)); p.w = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(30); pieces.push(p); }
-      scene.remove(egg.group); deposit(0, 0, 33e-6 * 0.75, 0.018); S.srcLeft = 33e-6 * 0.25; S.outlet = new THREE.Vector3(0, 0, 0); S.srcT = 0.25;
+      scene.remove(egg.group); depositBoth(0, 0, 33e-6 * 0.62, 0.018); streaks(0, 0, 33e-6 * 0.13, R); S.srcLeft = 33e-6 * 0.25; S.outlet = new THREE.Vector3(0, 0, 0); S.srcT = 0.25;
       yolk.visible = true; scene.add(yolk); yolk.position.set(0.004, 0.012, -0.004); S.yolkFree = true; S.yv.set((R() - 0.5) * 0.15, 0, (R() - 0.5) * 0.15);
       for (let k = 0; k < 16; k++) { const a = R() * 6.28, sp = 0.4 + R() * 1.0; dropsState.push({ p: new THREE.Vector3(0, 0.006, 0), v: new THREE.Vector3(Math.cos(a) * sp, 0.4 + R() * 0.9, Math.sin(a) * sp), r: 0.0015 + R() * 0.0025, live: true }); } }
     else { // smash, crack or dent: the shell stays one thing; the cells by the impact are pushed in (the membrane holds them, a crumpled net)
       const crush = d.out === 'smash' ? 0.013 : d.out === 'whole' ? 0 : 0.0006;
       for (const p of egg.list) { if (p.near > (d.out === 'smash' ? 0.026 : 0.014)) continue; const inward = p.home.clone().multiplyScalar(-1).normalize(), k = crush * (0.4 + 0.6 * R()) * Math.max(0, 1 - p.near / 0.024);
         p.piece.position.copy(p.home).add(inward.multiplyScalar(k)); p.piece.rotation.set((R() - 0.5) * k * 70, (R() - 0.5) * k * 70, (R() - 0.5) * k * 70); }
-      if (d.out === 'smash') { yolk.visible = true; S.srcLeft = (d.yolkOut ? 33e-6 : 20e-6); S.srcT = 1.3; const b = (S.R() - 0.5) * 0.9, sg = S.R() < 0.5 ? -1 : 1; S.tipAxis = new THREE.Vector3(Math.sin(b), 0, Math.cos(b)).multiplyScalar(sg); } // it falls to one side, so you see its crushed end side-on
+      if (d.out === 'smash') { yolk.visible = true; { const il = S.impactLocal.clone().applyQuaternion(egg.group.quaternion).add(egg.group.position); streaks(il.x, il.z, 2.5e-6, R); } S.srcLeft = (d.yolkOut ? 30.5e-6 : 17.5e-6); S.srcT = 1.3; const b = (S.R() - 0.5) * 0.9, sg = S.R() < 0.5 ? -1 : 1; S.tipAxis = new THREE.Vector3(Math.sin(b), 0, Math.cos(b)).multiplyScalar(sg); } // it falls to one side, so you see its crushed end side-on
       if (d.out === 'cracked') { S.srcLeft = 2.5e-6; S.srcT = 3; }
       S.bounce = d.out === 'whole' || d.out === 'dented' ? 0.25 * Math.sqrt(2 * G * d.h) : 0; S.by = 0; } }
 
@@ -163,8 +169,8 @@ export function createEggDrop(container) {
       if (S.srcLeft > 0) { const end = S.impactLocal.clone().multiplyScalar(1.05); S.outlet = g.localToWorld(end); } }
     // the white still coming out: in gulps, as a smashed egg does
     if (S.srcLeft > 0 && S.outlet) { const rate = S.srcLeft / S.srcT * (1 + 0.8 * Math.sin(tau * 2 * Math.PI * 2.5)), vol = Math.min(S.srcLeft, Math.max(0, rate) * dt); S.srcLeft -= vol; S.srcT = Math.max(0.05, S.srcT - dt * 0.5);
-      const o = S.outlet, dir = new THREE.Vector3(o.x, 0, o.z).normalize(); deposit(o.x + dir.x * 0.012, o.z + dir.z * 0.012, vol, 0.017); }
-    flow(dt); drawFluid();
+      const o = S.outlet, dir = new THREE.Vector3(o.x, 0, o.z).normalize(); depositBoth(o.x + dir.x * 0.012, o.z + dir.z * 0.012, vol, 0.017); }
+    flow(dt); flow(dt, hk, stopK, NU_THICK); drawFluid();
     // the yolk: inside, sliding out, or slumping if its sac burst
     if (d.out === 'smash' && d.yolkOut && !S.yolkFree && tau > 0.3) { const wp = yolk.getWorldPosition(new THREE.Vector3()); egg.group.remove(yolk); scene.add(yolk); yolk.position.copy(wp); S.yolkFree = true; const o = S.outlet || wp; S.yv.set(o.x - wp.x, 0, o.z - wp.z).normalize().multiplyScalar(0.12); }
     if (S.yolkFree) { yolk.position.x += S.yv.x * dt; yolk.position.z += S.yv.z * dt; S.yv.multiplyScalar(Math.exp(-dt * 4)); const base = hAt(yolk.position.x, yolk.position.z);
