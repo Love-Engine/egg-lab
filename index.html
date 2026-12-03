@@ -420,7 +420,8 @@ function lifeDraw(t) { const cv = document.getElementById('lifec'); if (!cv || !
   const bg = g.createLinearGradient(0, 0, 0, 600); bg.addColorStop(0, '#f2eee6'); bg.addColorStop(1, '#ddd4c4'); g.fillStyle = bg; g.fillRect(0, 0, 600, 600);
   g.fillStyle = '#cbbfa9'; g.beginPath(); g.ellipse(cx, 500, 230, 50, 0, 0, 7); g.fill();
   const hum = L.lockdown ? 65 : 50; g.fillStyle = '#1f2a24'; g.beginPath(); g.roundRect(380, 28, 196, 64, 12); g.fill(); g.fillStyle = '#9df2b8'; g.font = '600 26px ui-monospace, monospace'; g.textAlign = 'left';
-  g.fillText('37.5 °C', 396, 58); g.font = '500 18px ui-monospace, monospace'; g.fillText(`humidity ${hum}%`, 396, 82); // the incubator's own display: warmth, and the moisture raised for lockdown g.fillStyle = '#b9ab92'; g.beginPath(); g.ellipse(cx, 492, 190, 34, 0, 0, 7); g.fill();
+  g.fillText('37.5 °C', 396, 58); g.font = '500 18px ui-monospace, monospace'; g.fillText(`humidity ${hum}%`, 396, 82); /* the incubator's own display: warmth, and the moisture raised for lockdown */
+  g.fillStyle = '#b9ab92'; g.beginPath(); g.ellipse(cx, 492, 190, 34, 0, 0, 7); g.fill();
   const tr = S.turnAnim ? Math.min(1, (performance.now() - S.turnAnim) / 700) : 1, side = (L.side || 0) + (tr < 1 ? tr : 0), rock = day >= 20.5 ? Math.sin(t * 9) * 0.05 * (Math.sin(t * 0.7) > 0.3 ? 1 : 0) : 0;
   g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(cx + 10, 470, 150, 24, 0, 0, 7); g.fill();
   g.save(); g.translate(cx, 300); g.rotate(Math.PI / 2 + rock); eggPath(g, 0, 0, sc, A); g.clip();

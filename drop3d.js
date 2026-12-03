@@ -117,7 +117,9 @@ export function createEggDrop(container) {
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(arr, 3)); g.computeVertexNormals();
       const piece = new THREE.Group(); const o = new THREE.Mesh(g, shellOut), i2 = new THREE.Mesh(g, shellIn); o.castShadow = true; i2.castShadow = true; piece.add(o, i2); piece.position.copy(c); group.add(piece);
       let rad = 0; for (let k = 0; k < arr.length; k += 3) rad = Math.max(rad, Math.hypot(arr[k], arr[k + 1], arr[k + 2]));
-      list.push({ piece, home: c.clone(), near: c.distanceTo(impactLocal), size: arr.length / 9, rad, verts: arr }); }
+      const nS = Math.max(16, Math.min(220, Math.round(arr.length / 9 / 5))), step3 = Math.max(1, Math.floor(arr.length / 3 / nS)), samp = []; // points on the piece's surface, for touching other things
+      for (let k = 0; k < arr.length / 3 && samp.length < nS; k += step3) samp.push(new THREE.Vector3(arr[k * 3], arr[k * 3 + 1], arr[k * 3 + 2]));
+      list.push({ piece, home: c.clone(), near: c.distanceTo(impactLocal), size: arr.length / 9, rad, verts: arr, samp }); }
     return { group, list }; }
 
   function start(d) { // d comes from dropNew: out, h, yolkBurst, yolkOut, side, R, endFirst
@@ -180,13 +182,40 @@ export function createEggDrop(container) {
     const v = new THREE.Vector3(); for (const p of pieces) { if (p.rest) continue; p.v.y -= G * dt; p.piece.position.addScaledVector(p.v, dt); const ang = p.w.length(); if (ang > 1e-4) p.piece.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(p.w.clone().normalize(), ang * dt));
       p.piece.updateMatrixWorld(true); let low = 1e9; for (let k = 0; k < p.verts.length; k += 18) { v.set(p.verts[k], p.verts[k + 1], p.verts[k + 2]).applyMatrix4(p.piece.matrixWorld); low = Math.min(low, v.y); }
       if (low < 0) { p.piece.position.y -= low; if (p.v.y < 0) p.v.y = -p.v.y * 0.25; p.v.x *= 0.6; p.v.z *= 0.6; p.w.multiplyScalar(0.55); if (Math.abs(p.v.y) < 0.03 && Math.hypot(p.v.x, p.v.z) < 0.02) p.rest = true; } }
+    for (let it = 0; it < 5; it++) contacts(); /* quarter steps were tried too: no fewer crossings, and slower */
+
     // droplets: thrown out, and where they land they become a little more puddle
     let n = 0; const m = new THREE.Matrix4(); for (const q of dropsState) { if (!q.live) continue; q.v.y -= G * dt; q.p.addScaledVector(q.v, dt); if (q.p.y <= 0) { q.live = false; deposit(q.p.x, q.p.z, 4.2 * q.r ** 3, 0.003); continue; }
       m.compose(q.p, new THREE.Quaternion(), new THREE.Vector3(q.r, q.r, q.r)); drops.setMatrixAt(n++, m); } drops.count = n; drops.instanceMatrix.needsUpdate = true;
     S.shake = Math.max(0, S.shake - dt * 12); if (tau > 3.2) S.done = true; }
 
+  // pieces touch each other and the yolk: nothing passes through anything. Each piece is a cloud of points on its own surface, each a little ball as
+  // thick as a shell is likely to look (2 mm); where two clouds overlap, the pieces are pushed apart and stop moving into each other.
+  const RS = 0.0018, CELL = 2 * RS;
+  function contacts() { if (!pieces.length) return; const n = pieces.length, P = [], grid = new Map(), key = (x, y, z) => x * 73856093 ^ y * 19349663 ^ z * 83492791;
+    for (let i = 0; i < n; i++) { const p = pieces[i]; p.piece.updateMatrixWorld(true); for (const q of p.samp) { const w = q.clone().applyMatrix4(p.piece.matrixWorld); const gx = Math.floor(w.x / CELL), gy = Math.floor(w.y / CELL), gz = Math.floor(w.z / CELL);
+        const e = { w, i, gx, gy, gz }; P.push(e); const k = key(gx, gy, gz); (grid.get(k) || grid.set(k, []).get(k)).push(e); } }
+    const deepest = new Map(); // for each pair of pieces, their deepest overlap
+    for (const e of P) for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) { const cell = grid.get(key(e.gx + dx, e.gy + dy, e.gz + dz)); if (!cell) continue;
+      for (const f of cell) { if (f.i <= e.i) continue; const d = e.w.distanceTo(f.w); if (d >= 2 * RS) continue; const pk = e.i * 1000 + f.i, cur = deepest.get(pk); if (!cur || d < cur.d) deepest.set(pk, { d, a: e.w, b: f.w, i: e.i, j: f.i }); } }
+    for (const c of deepest.values()) { const A = pieces[c.i], B = pieces[c.j]; /* the deepest overlap of each pair (several at once made the big halves jitter: tested, 16 of 90 drops against 4) */ const nrm = c.a.clone().sub(c.b); if (nrm.lengthSq() < 1e-12) nrm.copy(A.piece.position).sub(B.piece.position); if (nrm.lengthSq() < 1e-12) nrm.set(0, 1, 0); nrm.normalize(); const pen = 2 * RS - c.d;
+      const ma = A.rest ? 0.2 : 1, mb = B.rest ? 0.2 : 1, tot = ma + mb; A.piece.position.addScaledVector(nrm, pen * ma / tot); B.piece.position.addScaledVector(nrm, -pen * mb / tot);
+      const vn = A.v.clone().sub(B.v).dot(nrm); if (vn < 0) { const jn = -1.15 * vn / tot; A.v.addScaledVector(nrm, jn * ma); B.v.addScaledVector(nrm, -jn * mb); A.w.multiplyScalar(0.85); B.w.multiplyScalar(0.85); }
+      if (pen > 0.0004) { if (A.rest) A.rest = false; if (B.rest) B.rest = false; } }
+    if (yolk.visible && yolk.parent === scene) { const c = yolk.position, R = 0.0165, sc = yolk.scale; // the yolk is far heavier than a piece of shell: the piece gives way
+      const worst = new Map(); for (const e of P) { const q = e.w, u = new THREE.Vector3((q.x - c.x) / (R * sc.x), (q.y - c.y) / (R * sc.y), (q.z - c.z) / (R * sc.z)), L = u.length(), lim = 1 + RS / (R * Math.min(sc.x, sc.y, sc.z));
+        if (L < lim && (!worst.has(e.i) || L < worst.get(e.i).L)) worst.set(e.i, { L, u, lim }); }
+      for (const [i, wv] of worst) { const Pc = pieces[i], nrm = new THREE.Vector3(wv.u.x / sc.x, wv.u.y / sc.y, wv.u.z / sc.z).normalize(), pen = (wv.lim - wv.L) * R * Math.min(sc.x, sc.y, sc.z);
+        Pc.piece.position.addScaledVector(nrm, pen); const vn = Pc.v.dot(nrm); if (vn < 0) Pc.v.addScaledVector(nrm, -1.1 * vn); Pc.w.multiplyScalar(0.8); Pc.rest = false; } } }
   function frame() { const k = S ? S.shake : 0; cam.position.copy(camBase).add(new THREE.Vector3((Math.random() - 0.5) * 0.002 * k, (Math.random() - 0.5) * 0.002 * k, 0)); cam.lookAt(0, 0.012, 0); renderer.render(scene, cam); }
   function resize() { const w = container.clientWidth || 600, hh = container.clientHeight || w; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); }
   resize();
-  return { start, step, frame, resize, state: () => S, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
+  function overlaps() { // for checking: shell surfaces that pass through each other, and points of shell inside the yolk
+    const pts = pieces.map((p) => { p.piece.updateMatrixWorld(true); const o = []; for (let k = 0; k < p.verts.length; k += 9) o.push(new THREE.Vector3(p.verts[k], p.verts[k + 1], p.verts[k + 2]).applyMatrix4(p.piece.matrixWorld)); return o; });
+    let pairs = 0, inYolk = 0; const detail = []; for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) { let hit = false; for (const a of pts[i]) { for (const b of pts[j]) if (a.distanceTo(b) < 0.0008) { hit = true; break; } if (hit) break; } if (hit) { pairs++;
+      // a real crossing has surface on both sides of the other piece; a touch has the pieces' bodies apart: compare how far apart their centres are with their sizes
+      detail.push({ centres_mm: +(pieces[i].piece.position.distanceTo(pieces[j].piece.position) * 1000).toFixed(1), sizes_mm: [+(pieces[i].rad * 1000).toFixed(1), +(pieces[j].rad * 1000).toFixed(1)], resting: [!!pieces[i].rest, !!pieces[j].rest] }); } }
+    if (yolk.visible && yolk.parent === scene) { const c = yolk.position, R = 0.0165, sc = yolk.scale; for (const P of pts) for (const q of P) if (((q.x - c.x) / (R * sc.x)) ** 2 + ((q.y - c.y) / (R * sc.y)) ** 2 + ((q.z - c.z) / (R * sc.z)) ** 2 < 0.9) inYolk++; }
+    return { pieces: pieces.length, crossingPairs: pairs, shellPointsInsideYolk: inYolk, detail }; }
+  return { overlaps, start, step, frame, resize, state: () => S, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
 }
