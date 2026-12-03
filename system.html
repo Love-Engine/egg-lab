@@ -27,13 +27,13 @@
   <p id="ver" style="font-size:12px;color:#7d8590"></p>
 </main>
 <script type="module">
-import { createEggSystem, VERSION } from './eggsys.js?v=9';
+import { createEggSystem, VERSION } from './eggsys.js?v=11';
 const S = createEggSystem(document.getElementById('view')); window.eggSys = S;
 const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out');
 hgt.oninput = () => hv.textContent = (+hgt.value).toFixed(2) + ' m';
 let loop = 0, land, perf = null;
 function drop(endFirst) { S.start({ h: +hgt.value, endFirst }); const id = ++loop; let last = performance.now(); perf = { dts: [], work: [], t0: performance.now() }; document.getElementById('share').disabled = true;
-  const tick = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); show(); perf.work.push(performance.now() - w0); if (!S.report().sleeping || S.report().t < 4) requestAnimationFrame(tick); else { show(true); document.getElementById('share').disabled = false; } };
+  const tick = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); show(); perf.work.push(performance.now() - w0); const rr = S.report(); if (rr.t < 4 || (!rr.sleeping && rr.t < 8)) requestAnimationFrame(tick); else { show(true); document.getElementById('share').disabled = false; } };
   requestAnimationFrame(tick); }
 function show() { const r = S.report(); if (!r) return; const words = { 'whole': 'It survived, whole.', 'cracked, membrane held': 'Cracked, and the membrane held it together.', 'torn, oozing': 'The membrane tore: it is oozing.', 'torn open': 'Torn open: the yolk came out.' };
   out.innerHTML = `<b>${words[r.outcome]}</b><br>hit at ${r.impact_m_s} m/s · ${r.plates} shell plates · ${r.torn} of ${r.links} membrane links torn · ${r.liquid_out_ml} ml out`; }
