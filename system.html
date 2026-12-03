@@ -21,20 +21,31 @@
   <div class="row"><span>Height</span><input id="hgt" type="range" min="0.05" max="1.5" step="0.05" value="0.5"><b id="hv">0.50 m</b></div>
   <div class="row"><button id="go">Drop it</button><button class="alt" id="end">Land on its end</button><button class="alt" id="side">On its side</button></div>
   <div id="out">Choose a height and drop.</div>
+  <div class="row"><button class="alt" id="share" disabled>Share this drop (debug)</button><span id="sharemsg" style="font-size:13px;color:#b9c0c9"></span></div>
+  <p style="font-size:13px;color:#7d8590;margin-top:2px">Sends only numbers about the drop and how fast your phone ran it, so it can be replayed exactly. No pictures, no sound.</p>
   <p style="margin-top:10px"><a href="./">Back to Egg Lab</a></p>
   <p id="ver" style="font-size:12px;color:#7d8590"></p>
 </main>
 <script type="module">
-import { createEggSystem, VERSION } from './eggsys.js?v=7';
+import { createEggSystem, VERSION } from './eggsys.js?v=8';
 const S = createEggSystem(document.getElementById('view')); window.eggSys = S;
 const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out');
 hgt.oninput = () => hv.textContent = (+hgt.value).toFixed(2) + ' m';
-let loop = 0, land;
-function drop(endFirst) { S.start({ h: +hgt.value, endFirst }); const id = ++loop; let last = performance.now();
-  const tick = (now) => { if (id !== loop) return; S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); show(); if (!S.report().sleeping || S.report().t < 4) requestAnimationFrame(tick); else show(true); };
+let loop = 0, land, perf = null;
+function drop(endFirst) { S.start({ h: +hgt.value, endFirst }); const id = ++loop; let last = performance.now(); perf = { dts: [], work: [], t0: performance.now() }; document.getElementById('share').disabled = true;
+  const tick = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); show(); perf.work.push(performance.now() - w0); if (!S.report().sleeping || S.report().t < 4) requestAnimationFrame(tick); else { show(true); document.getElementById('share').disabled = false; } };
   requestAnimationFrame(tick); }
 function show() { const r = S.report(); if (!r) return; const words = { 'whole': 'It survived, whole.', 'cracked, membrane held': 'Cracked, and the membrane held it together.', 'torn, oozing': 'The membrane tore: it is oozing.', 'torn open': 'Torn open: the yolk came out.' };
   out.innerHTML = `<b>${words[r.outcome]}</b><br>hit at ${r.impact_m_s} m/s · ${r.plates} shell plates · ${r.torn} of ${r.links} membrane links torn · ${r.liquid_out_ml} ml out`; }
+function stats(a) { const b = [...a].sort((x, y) => x - y); return { n: b.length, mean_ms: +(b.reduce((s, v) => s + v, 0) / Math.max(1, b.length)).toFixed(1), p50_ms: +(b[Math.floor(b.length / 2)] || 0).toFixed(1), p95_ms: +(b[Math.floor(b.length * 0.95)] || 0).toFixed(1), max_ms: +(b[b.length - 1] || 0).toFixed(1) }; }
+document.getElementById('share').onclick = async () => { const r = S.report(), E = S.state(); if (!r || !perf) return; const wall = (performance.now() - perf.t0) / 1000;
+  const d = { kind: 'egg-lab one-system drop debug', build: S.version, when: new Date().toISOString(),
+    device: { ua: navigator.userAgent, screen: [screen.width, screen.height], dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency || null },
+    drop: { h: r.height_m, end_first: r.end_first, seed: r.seed }, perf: { frame_gap: stats(perf.dts.slice(1)), work_per_frame: stats(perf.work), sim_seconds: r.t, wall_seconds: +wall.toFixed(2), sim_speed: +(r.t / wall).toFixed(2) },
+    report: r, frames_ns: E.frames };
+  const name = `egg-drop-${r.seed}.json`, text = JSON.stringify(d), file = new File([text], name, { type: 'application/json' }), msg = document.getElementById('sharemsg');
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Egg Lab drop ' + r.seed }); msg.textContent = 'Shared.'; return; } } catch (e) { if (e.name === 'AbortError') return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; a.click(); try { await navigator.clipboard.writeText(text); msg.textContent = 'Saved ' + name + ' and copied it: paste or attach it in the chat.'; } catch (e) { msg.textContent = 'Saved ' + name + ': attach it in the chat.'; } };
 document.getElementById('go').onclick = () => drop(undefined);
 document.getElementById('end').onclick = () => drop(true);
 document.getElementById('side').onclick = () => drop(false);

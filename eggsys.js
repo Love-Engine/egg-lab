@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 7 (2026-12-03 14:05)';
+export const VERSION = 'one-system egg, build 8 (2026-12-03 14:15)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -231,7 +231,7 @@ export function createEggSystem(container) {
     mx /= mt; my /= mt; mz /= mt; pl.idx.forEach((i, k) => { pl.q[k * 3] = E.r[i * 3] - mx; pl.q[k * 3 + 1] = E.r[i * 3 + 1] - my; pl.q[k * 3 + 2] = E.r[i * 3 + 2] - mz; }); }
 
   function start(o = {}) {
-    const R = rnd(o.seed || (Date.now() & 0xffffff)), hgt = o.h || 1, endFirst = o.endFirst !== undefined ? o.endFirst : R() < 0.5;
+    const seed = o.seed || (Date.now() & 0xffffff), R = rnd(seed), hgt = o.h || 1, endFirst = o.endFirst !== undefined ? o.endFirst : R() < 0.5;
     h.fill(0); hk.fill(0); const ph = [R() * 6.28, R() * 6.28, R() * 6.28, R() * 6.28];
     for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { stopK[j * N + i] = 0.0024 + 0.0004 * Math.sin(i * 0.2 + ph[0]) * Math.cos(j * 0.23 + ph[1]); /* only where its edge meets dry floor; the mound is its own rheology now */
       stop[j * N + i] = 0.0024 + 0.0011 * (Math.sin(i * 0.31 + ph[0]) * Math.cos(j * 0.27 + ph[1]) + 0.6 * Math.sin((i + j) * 0.53 + ph[2]) * Math.sin((i - j) * 0.41 + ph[3])) + 0.0009 * Math.sin(i * 1.3 + ph[1] * 3) * Math.sin(j * 1.1 + ph[2] * 3); }
@@ -250,7 +250,7 @@ export function createEggSystem(container) {
     E = { R, hgt, n, x, v, r, m, w, ms, ml, p: new Float64Array(n * 3), tris: Uint32Array.from(M.tris), vtris: Uint32Array.from(M.tris), q0, plates: [], bonds: [], orig: Int32Array.from({ length: n }, (_, i) => i),
       cracked: false, impactSpeed: 0, liq0: V_REST - 4 / 3 * Math.PI * P.yolkR ** 3, liq: 0, V0: V_REST, pressure: 0, sealed: true, t: 0, still: 0, sleeping: false, out: 0, outPending: 0,
       mouth: null, firstTear: -1, yolk: { x: new THREE.Vector3(), v: new THREE.Vector3(0, vz, 0), p: new THREE.Vector3(), free: false }, drops: [], memEdges: [], crackEdges: [], log: [] };
-    E.liq = E.liq0; E.thick = E.liq0 * THICK_SHARE; E.thin = E.liq0 - E.thick; E.outThin = 0; E.outThick = 0; E.V0 = V_REST; E.crackAt = P.vCrack * (0.8 + 0.4 * R()); /* eggs differ: the same spread as the drop page's jitter */
+    E.seed = seed; E.endFirst = endFirst; E.frames = []; E.liq = E.liq0; E.thick = E.liq0 * THICK_SHARE; E.thin = E.liq0 - E.thick; E.outThin = 0; E.outThick = 0; E.V0 = V_REST; E.crackAt = P.vCrack * (0.8 + 0.4 * R()); /* eggs differ: the same spread as the drop page's jitter */
     E.plates = [makePlate(E, Array.from({ length: n }, (_, i) => i))];
     /* the yolk starts at the egg's centre, a little toward the blunt end where it floats (ASSUMED 2 mm) */
     tv.set(0, 0.002, 0).applyQuaternion(q0); E.yolk.x.set(tv.x, tv.y - low + show, tv.z);
@@ -434,7 +434,8 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
       for (let i = 0; i < n; i += 2) { const dx = x[i * 3] - Y.x.x, dy = x[i * 3 + 1] - Y.x.y, dz = x[i * 3 + 2] - Y.x.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > R2) continue; const d = Math.sqrt(d2) || 1; sx += dx / d; sy += Math.max(0, dy) / d; sz += dz / d; c++; }
       if (c === 0 || Math.hypot(sx, sy, sz) / c > 0.6) { Y.free = true; E.V0 = Math.max(0, E.liq); E.log.push({ t: +E.t.toFixed(4), event: 'yolk out' }); } } }
 
-  function step(dtFrame) { if (!E) return; const hs = P.hStep; E.acc = (E.acc || 0) + dtFrame; let ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs;
+  function step(dtFrame, forceNs) { if (!E) return; const hs = P.hStep; let ns; if (forceNs !== undefined) ns = forceNs; else { E.acc = (E.acc || 0) + dtFrame; ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs; }
+    if (E.frames.length < 20000) E.frames.push(ns); /* how many physics steps each frame took: with the seed, enough to replay the exact drop */
     if (!ns) return; const dt = ns * hs; /* the time the physics actually moved this frame */
     if (!E.sleeping) for (let s = 0; s < ns; s++) { E.t += hs; substep(hs); }
     else E.t += dt;
@@ -479,7 +480,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
   /* what happened, in numbers: for the page, and for checking against the owner's tests */
   function report() { if (!E) return null; const torn = E.bonds.filter((b) => b.torn).length;
     const outcome = !E.cracked ? 'whole' : E.sealed ? 'cracked, membrane held' : E.yolk.free ? 'torn open' : 'torn, oozing';
-    return { outcome, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, cut: E.bonds.filter((b) => b.cut).length, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), yolk_burst: !!E.yolk.burst, yolk_tethers: Yt.filter((t) => !t.broke).length, liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
+    return { outcome, seed: E.seed, end_first: E.endFirst, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, cut: E.bonds.filter((b) => b.cut).length, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), yolk_burst: !!E.yolk.burst, yolk_tethers: Yt.filter((t) => !t.broke).length, liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
   /* for checking: plates passing through each other (two plates' surfaces closer than the shell is thick, away from their shared crack) */
   function overlaps() { if (!E || E.plates.length < 2) return { crossings: 0 }; const x = E.x, cellS = 0.002, grid = new Map(), plateOf = new Int32Array(E.n); E.plates.forEach((pl, k) => { for (const i of pl.idx) plateOf[i] = k; });
     const key = (a, b, c) => a * 73856093 ^ b * 19349663 ^ c * 83492791; for (let i = 0; i < E.n; i++) { const k = key(Math.floor(x[i * 3] / cellS), Math.floor(x[i * 3 + 1] / cellS), Math.floor(x[i * 3 + 2] / cellS)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
@@ -488,5 +489,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
         for (const j of L) { if (j <= i || plateOf[j] === plateOf[i] || E.orig[j] === E.orig[i]) continue; const d = Math.hypot(x[i * 3] - x[j * 3], x[i * 3 + 1] - x[j * 3 + 1], x[i * 3 + 2] - x[j * 3 + 2]);
           const ri = Math.hypot(E.r[i * 3] - E.r[j * 3], E.r[i * 3 + 1] - E.r[j * 3 + 1], E.r[i * 3 + 2] - E.r[j * 3 + 2]); if (d < 0.0004 && ri > 0.006) cross++; } } }
     return { crossings: cross }; }
-  return { debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
+  /* replay a drop exactly from a phone's debug file: same build, seed, height, landing and steps per frame */
+  function replay(d) { start({ h: d.drop.h, endFirst: d.drop.end_first, seed: d.drop.seed }); for (const ns of d.frames_ns) step(0, ns); }
+  return { replay, version: VERSION, debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
 }
