@@ -38,6 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:6px 4px;b
 .note{background:var(--hl);border-radius:12px;padding:12px 14px;margin:12px 0}
 svg.stand{width:100%;height:auto;display:block;margin:6px 0}
 .ftwrap{position:relative;margin:10px 0;border-radius:12px;overflow:hidden;cursor:crosshair;touch-action:manipulation}.ftwrap img{display:block;width:100%;height:auto}.ftsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#crackc{width:100%;height:auto;display:block;margin:6px 0;border-radius:16px}
 #lifec{width:100%;height:auto;display:block;margin:6px 0;border-radius:18px}
 #dropc{width:100%;height:auto;display:block;margin:6px 0;border-radius:16px}
 #holdc{width:100%;max-width:420px;height:auto;display:block;margin:6px auto;border-radius:18px;touch-action:none}
@@ -94,6 +95,7 @@ const V = {
     <p class="soft small">You can step up to the Engineer's lab at any point.</p>
     <button class="btn" data-act="start">Next: make your guess</button>
     <button class="btn alt" data-go="sim">Play with simulated eggs first</button>
+    <button class="btn alt" data-act="crackscreen">New: crack an egg with your phone</button>
     <button class="btn" data-go="life" style="background:var(--yolk);color:#15191e">${S.life ? (S.life.hatched ? 'Visit ' + esc(S.life.name || 'your chick') : 'Check on your egg') : 'New: an egg of your own'}</button>
     ${runs.length ? `<button class="btn alt" data-go="history">Earlier runs on this phone</button>` : ''}`; },
   guess() { return `${top('choose', lab().name + ' · step 1 of 5')}<h1>Guess first. How many books will four eggs hold?</h1>
@@ -138,6 +140,7 @@ const V = {
     ${S.fit ? `<div class="note small"><b>These are your eggs</b>, from your photo: their real heights, with shells we have to guess. ${rockTxt(S.fit)} <button class="linkb" data-act="unfit">Use random eggs instead</button></div>`
       : `<button class="btn" data-act="fitgo" style="background:var(--yolk);color:#15191e">Make these my eggs, from a photo</button>`}
     <button class="btn" data-act="hold" style="background:var(--e)">Play: your phone is the spoon</button>
+    <button class="btn alt" data-act="crackscreen">Play: crack an egg with your phone</button>
     <button class="btn alt" data-act="drop">Play: drop an egg</button>
     <button class="btn alt" data-act="spoon">Play: egg and spoon race (on screen)</button>
     <p class="soft small">${e.cracked >= 0 ? `It was carrying ${(e.f[e.cracked] / 9.81).toFixed(1)} kg of the ${kg1(kg)} kg; it could take ${(e.str[e.cracked] / 9.81).toFixed(1)}. Its neighbours were carrying ${e.f.filter((_, i) => i !== e.cracked).map((x) => (x / 9.81).toFixed(1)).join(', ')} kg.` : 'Each egg has its own strength, and the eggs are a little different in height, so they never share the load evenly. The more yellow an egg, the closer it is to cracking.'}</p>
@@ -205,6 +208,20 @@ const V = {
       ${day >= 1 && day < 18 ? `<button class="btn alt grow" data-act="turn">Turn it (${turnsToday} today)</button>` : day >= 18 && !L.lockdown ? `<button class="btn alt grow" data-act="lockdown">Lockdown</button>` : ''}</div>`}
       <p class="small soft">${A.breed.name} egg, ${A.len.toFixed(0)} mm long. ${L.speed === 3600000 ? 'Quick mode: a day passes every hour.' : 'Real time: come back each day.'} ${!A.fertile && L.level === 'life' && day >= 7 ? '' : ''}</p>
       <button class="btn alt" data-act="lifeover">${S.lifeConfirm ? 'Yes, really start again' : 'Start a new egg'}</button>`; },
+  crack() { const real = S.crackMode === 'real', taps = C.taps, last = taps[taps.length - 1], mine = (S.crackRuns || []);
+    const verdict = C.cracked ? (real ? `Cracked at ${C.crackV.toFixed(2)} m/s.` : `Crack! At ${C.crackV.toFixed(2)} m/s.`) : C.on ? (real ? 'Tap the real egg on the rim' : 'Tap the egg on the rim') : 'Crack an egg';
+    return `${top('choose', 'Crack an egg')}<h1>${verdict}</h1>
+    ${C.on ? '' : `<div class="seg">${[['virtual', 'A simulated egg'], ['real', 'A real egg (data)']].map(([k, t]) => `<button aria-pressed="${(S.crackMode || 'virtual') === k}" data-crackmode="${k}">${t}</button>`).join('')}</div>
+    <p class="small">${real ? 'Hold a real egg and your phone together in one hand, the egg’s side sticking out past the phone. Over a bowl, tap the egg on the bowl’s rim the way you’d crack it: gently first, a little harder each time, until it cracks. After each tap, say whether it cracked. The phone measures how fast you were moving just before each tap.' : 'Hold your phone like an egg and tap its edge on the rim of a bowl (gently: it only needs a knock, not a bash). A simulated egg cracks, or doesn’t, depending on how fast you hit and how strong this egg happens to be.'}</p>`}
+    <canvas id="crackc" width="600" height="420"></canvas>
+    <div class="row small"><div class="grow">Moving <b id="c-v">0.00</b> m/s</div><div class="grow">Taps <b>${taps.length}</b></div><div class="grow">${last ? `Last <b>${last.v.toFixed(2)}</b> m/s` : ''}</div></div>
+    ${C.ask ? `<div class="note"><b>Did it crack?</b> That tap was ${C.ask.v.toFixed(2)} m/s.<div class="row" style="margin-top:8px"><button class="btn grow" data-act="crackyes" style="margin:0;background:var(--bad)">It cracked</button><button class="btn alt grow" data-act="crackno" style="margin:0">Not yet</button></div></div>` : ''}
+    ${!C.on ? `<button class="btn" data-act="crackgo" style="background:var(--yolk);color:#15191e">${C.cracked ? 'Another egg' : 'Start'}</button>` : C.cracked ? `<button class="btn" data-act="crackgo" style="background:var(--yolk);color:#15191e">Another egg</button>` : ''}
+    ${C.src === 'touch' && C.on && !C.cracked ? `<p class="small soft">${esc(C.note || '')}</p><label class="small">How hard<input type="range" id="tapv" min="0.1" max="1.5" step="0.05" value="${S.tapv || 0.4}"></label><button class="btn alt" data-act="tapbtn">Tap</button>` : ''}
+    ${taps.length ? `<h2>This egg's taps</h2><table><tr><th>#</th><th>speed (m/s)</th><th>sharpest stop</th><th>cracked</th></tr>${taps.map((t, i) => `<tr><td>${i + 1}</td><td>${t.v.toFixed(2)}</td><td>${(t.a / 9.81).toFixed(1)} g</td><td>${t.cracked == null ? '…' : t.cracked ? 'yes' : 'no'}</td></tr>`).join('')}</table>` : ''}
+    ${C.cracked ? crackCompare(real) : ''}
+    ${mine.length ? `<button class="btn alt" data-act="crackcopy">Copy my data (CSV)</button><p class="soft small" id="copied"></p>` : ''}
+    <div class="note small"><b>The physics, small:</b> your phone reads its motion about 60 times a second. A knock lasts a few thousandths of a second, so the phone can't see how hard the egg was hit; it measures how fast you were moving just before, which is what decides a crack for a given rim. The simulated eggs crack at about ${CR.median} m/s, varying egg to egg (an assumption until real taps pin it down). Nothing is recorded but the numbers in the table, and they stay on your phone until you copy them.</div>`; },
   history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
     ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
 
@@ -279,6 +296,67 @@ function simAdd(e) { // one book on: where it lands moves the load's centre a li
   const F = (SIM.board + n * bookKg()) * 9.81; e.f = solve(F, e.cx, e.cy, e.gap); const i = e.f.findIndex((x, j) => x > e.str[j]); if (i >= 0) e.cracked = i; return e; }
 function simBatch(N) { const out = []; for (let k = 0; k < N; k++) { const e = newEggs(); while (e.cracked < 0 && e.books < 80) simAdd(e); out.push(e.books - 1); } return out; } // books held before the crack
 let SE = null;
+// ---- crack an egg: the phone's motion sensor turns a knock on a bowl rim into an impact speed. A knock is too short for ~60 readings a second to
+// catch its peak, so the speed comes from the swing before it (integrated, reset whenever the phone is still). ASSUMED: simulated eggs crack on a
+// rim at a median 0.6 m/s with a Weibull spread of modulus 6 (the egg stand's), until real taps say otherwise; a cracked egg cracks further at 60% of that.
+const CR = { median: 0.6, m: 6, spike: 22, minV: 0.12 };
+let C = { on: false, taps: [], v: [0, 0, 0], hist: [], still: 0, lock: 0, grav: null };
+function crackStrength() { const lam = CR.median / Math.pow(Math.LN2, 1 / CR.m); return lam * Math.pow(-Math.log(1 - Math.random()), 1 / CR.m); }
+function crackMotion(ev) { if (!C.on || C.cracked && S.crackMode !== 'real') return; C.got = true; if (C.src !== 'motion') return; const dt = Math.min(0.05, (ev.interval || 16) > 1 ? (ev.interval || 16) / 1000 : ev.interval || 0.016);
+  let a = ev.acceleration && ev.acceleration.x != null ? [ev.acceleration.x, ev.acceleration.y, ev.acceleration.z] : null;
+  if (!a) { const g = ev.accelerationIncludingGravity; if (!g || g.x == null) return; const gi = [g.x, g.y, g.z]; C.grav = C.grav ? C.grav.map((v, k) => 0.92 * v + 0.08 * gi[k]) : gi; a = gi.map((v, k) => v - C.grav[k]); } // no fused reading: take gravity out ourselves
+  crackSample(a, dt); }
+function crackSample(a, dt) { const am = Math.hypot(...a), prev = C.prevA || 0; C.prevA = am; C.t = (C.t || 0) + dt;
+  if (C.t < C.lock) return;
+  if ((am > CR.spike || am - prev > CR.spike * 0.8) && C.hist.length) { const v = Math.max(...C.hist.slice(-6)); if (v >= CR.minV) { crackTap(v, am); C.v = [0, 0, 0]; C.hist = []; C.lock = C.t + 0.45; return; } }
+  if (am < 0.45) { C.still += dt; if (C.still > 0.2) C.v = [0, 0, 0]; } else C.still = 0;
+  C.v = C.v.map((v, k) => (v + a[k] * dt) * 0.997); const sp = Math.hypot(...C.v); C.hist.push(sp); if (C.hist.length > 40) C.hist.shift();
+  const e = document.getElementById('c-v'); if (e) e.textContent = sp.toFixed(2); }
+function crackTap(v, a) { const tap = { v, a: Math.min(a, 160), t: Date.now(), cracked: null }; C.taps.push(tap); C.anim = performance.now(); C.lastV = v;
+  if (S.crackMode === 'real') { C.ask = tap; sound('crack'); try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} return render(); }
+  const hit = v >= C.strength * (C.damaged ? 0.6 : 1); if (hit && !C.damaged && v < C.strength * 1.25) { C.damaged = true; tap.cracked = true; } // a light crack first; a harder knock opens it
+  else if (hit) { tap.cracked = true; C.damaged = true; }
+  else tap.cracked = false;
+  if (tap.cracked) { C.cracks = (C.cracks || 0) + 1; sound('crack'); try { navigator.vibrate && navigator.vibrate([20, 30, 40]); } catch (e) {} if (!C.cracked) { C.cracked = true; C.crackV = v; crackSave(false); } }
+  else { try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} }
+  render(); }
+function crackSave(real) { const r = { real, when: new Date().toISOString(), taps: C.taps.map((t) => ({ v: +t.v.toFixed(3), g: +(t.a / 9.81).toFixed(2), cracked: !!t.cracked })), crackV: C.crackV };
+  if (real) { S.crackRuns = (S.crackRuns || []).concat([r]); save(); } }
+function speedHist(vals, mark, mine = []) { const B = 30, w = 0.05, bins = Array(B).fill(0); vals.forEach((v) => bins[Math.min(B - 1, Math.floor(v / w))]++); const top = Math.max(...bins), X = (v) => 20 + v / (B * w) * 560;
+  return `<svg viewBox="0 0 600 170" style="width:100%;height:auto" role="img" aria-label="speeds at which simulated eggs crack, with yours marked">${bins.map((n, i) => `<rect x="${X(i * w) + 1}" y="${130 - n / top * 110}" width="${560 / B - 2}" height="${n / top * 110}" fill="var(--line)"/>`).join('')}
+    ${mine.map((v) => `<line x1="${X(v)}" x2="${X(v)}" y1="20" y2="130" stroke="var(--soft)" stroke-dasharray="3 3"/>`).join('')}<line x1="${X(mark)}" x2="${X(mark)}" y1="12" y2="130" stroke="var(--yolk)" stroke-width="4"/>
+    ${[0, 0.25, 0.5, 0.75, 1, 1.25, 1.5].map((v) => `<text x="${X(v)}" y="150" font-size="14" text-anchor="middle" fill="var(--soft)">${v}</text>`).join('')}<text x="580" y="166" font-size="13" text-anchor="end" fill="var(--soft)">m/s</text></svg>`; }
+function crackCompare(real) { const mine = (S.crackRuns || []).map((r) => r.crackV).filter(isFinite), sims = Array.from({ length: 1000 }, crackStrength);
+  const below = sims.filter((x) => x < C.crackV).length / 10;
+  return `<h2>${real ? 'Your egg against 1,000 simulated eggs' : 'This egg against 1,000 others'}</h2>${speedHist(sims, C.crackV, mine)}
+    <p class="small">${real ? `Your real egg cracked at ${C.crackV.toFixed(2)} m/s: it took a harder knock than ${Math.round(below)}% of the simulated eggs.` : `It cracked at ${C.crackV.toFixed(2)} m/s; ${Math.round(below)}% of simulated eggs would have cracked more easily.`}
+    ${real && mine.length ? ` Your real eggs so far: ${mine.map((x) => x.toFixed(2)).join(', ')} m/s.` : ''} ${real ? 'Every real egg you crack is a measurement: when yours and the simulated ones disagree, the simulation is what changes.' : 'Now try a real one: switch to "A real egg (data)".'}</p>`; }
+function crackDraw(t) { const cv = document.getElementById('crackc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, H = 420, dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
+  g.fillStyle = dark ? '#22262c' : '#f4efe5'; g.fillRect(0, 0, W, H);
+  // the bowl, seen from the side, and its rim
+  g.fillStyle = dark ? '#d9dde2' : '#ffffff'; g.strokeStyle = '#b9c0c8'; g.lineWidth = 3; g.beginPath(); g.moveTo(90, 300); g.quadraticCurveTo(300, 470, 510, 300); g.closePath(); g.fill(); g.stroke();
+  g.fillStyle = '#c9cfd6'; g.beginPath(); g.ellipse(300, 300, 210, 26, 0, 0, 7); g.fill(); g.fillStyle = dark ? '#3a4048' : '#e9edf1'; g.beginPath(); g.ellipse(300, 302, 196, 19, 0, 0, 7); g.fill();
+  const since = C.anim ? (performance.now() - C.anim) / 1000 : 9, swing = since < 0.25 ? Math.sin(since / 0.25 * Math.PI) * 26 : 0, live = Math.min(1, Math.hypot(...C.v) / 1.2);
+  const ex = 470, ey = 238 - swing + live * -30, A = { len: 57, wid: 44, breed: { shell: '#e9d6b6' } }; // the egg, held above the rim
+  if (C.opened) { const k = Math.min(1, (performance.now() - C.opened) / 900); g.fillStyle = 'rgba(245,242,230,.85)'; g.beginPath(); g.ellipse(300, 330, 60 + 40 * k, 12 + 6 * k, 0, 0, 7); g.fill(); g.fillStyle = '#f2a325'; g.beginPath(); g.ellipse(300, 326 - 60 * (1 - k), 26, 14, 0, 0, 7); g.fill(); }
+  g.save(); g.translate(ex, ey); g.rotate(-0.35); g.beginPath(); g.ellipse(0, 0, 57 * 1.55, 44 * 1.55, 0, 0, 7); const eg = g.createRadialGradient(-30, -35, 5, 0, 0, 100); eg.addColorStop(0, '#fffaf0'); eg.addColorStop(0.6, '#ecdcbf'); eg.addColorStop(1, '#c7ad85'); g.fillStyle = eg; g.fill();
+  if (C.cracks) { g.strokeStyle = '#3a2a1a'; g.lineWidth = 2.2; const n = Math.min(4, C.cracks); for (let c = 0; c < n * 3; c++) { const R2 = rnd(c * 7 + 3); g.beginPath(); let x = -60, y = 30 + (R2() - 0.5) * 20; g.moveTo(x, y); for (let k = 0; k < 5; k++) { x += 10 + R2() * 16; y += (R2() - 0.5) * 22; g.lineTo(x, y); } g.stroke(); }
+    if (C.cracks >= 2) { g.fillStyle = 'rgba(250,245,225,.9)'; g.beginPath(); g.ellipse(-62, 44, 14, 7, 0.3, 0, 7); g.fill(); } }
+  g.restore();
+  // the hand: a simple mitten round the egg and phone
+  g.fillStyle = '#e8b89a'; g.beginPath(); g.ellipse(ex + 70, ey - 30, 70, 46, -0.35, 0, 7); g.fill(); g.fillStyle = '#2b3036'; g.beginPath(); g.roundRect(ex + 30, ey - 120, 50, 96, 8); g.fill(); g.fillStyle = '#5b8fd6'; g.fillRect(ex + 36, ey - 112, 38, 74);
+  // the live speed bar
+  g.fillStyle = 'rgba(0,0,0,.12)'; g.fillRect(30, 30, 24, 200); g.fillStyle = live > 0.5 ? '#d9822b' : '#2e7d4f'; g.fillRect(30, 230 - 200 * live, 24, 200 * live); g.fillStyle = dark ? '#eee' : '#333'; g.font = '13px Figtree, sans-serif'; g.fillText('speed', 22, 250);
+  if (since < 0.6) { g.fillStyle = `rgba(255,200,60,${0.6 * (1 - since / 0.6)})`; g.beginPath(); g.arc(ex - 80, ey + 50, 30 + since * 60, 0, 7); g.fill(); } }
+let crackLoopId = 0;
+function crackLoop() { const id = ++crackLoopId; const tick = (now) => { if (S.screen !== 'crack') { window.removeEventListener('devicemotion', crackMotion); return; } if (id !== crackLoopId) return; /* a newer loop took over; the listener stays */ crackDraw(now / 1000); requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
+async function crackStart() { C = { on: true, taps: [], v: [0, 0, 0], hist: [], still: 0, lock: 0, grav: null, strength: crackStrength(), src: 'motion', got: false };
+  try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {}
+  try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') C.denied = true; } } catch (e) { C.denied = true; }
+  window.removeEventListener('devicemotion', crackMotion); window.addEventListener('devicemotion', crackMotion);
+  setTimeout(() => { if (C.on && !C.got) { C.src = 'touch'; C.note = C.denied ? 'Motion wasn\'t allowed, so set how hard and press Tap instead.' : 'This screen isn\'t getting your phone\'s motion (pages inside other apps often can\'t), so set how hard and press Tap instead.'; render(); } }, 1500);
+  render(); }
+window.eggCrack = { sample: (a, dt) => crackSample(a, dt), state: () => C }; // for headless checks with made-up motion
 // ---- an egg of your own: a seed decides its breed, size, look and temperament (and in "life happens", whether it was ever going to develop).
 // Development and care follow university extension guides (Auburn ANR-1408, Missouri G8353, poultry.extension.org): 21 days at about 37.5 C;
 // turn at least three times a day from day 2 to 18; the heart beats from about day 2 to 3; feathers start about day 9, down by day 12; the chick
@@ -704,7 +782,7 @@ function copy(t) { const out = document.getElementById('copied'); const done = (
   try { navigator.clipboard.writeText(t).then(done, () => show(t)); } catch (e) { show(t); }
   function show(x) { if (out) out.innerHTML = `Copy didn't work here; select this and copy it:<br><textarea style="width:100%;min-height:90px">${esc(x)}</textarea>`; } }
 
-function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (use3D() && e3Mount()) { if (D && !D.done && D.t > 0) { if (!D.e3) { D.e3 = true; E3.start(D); } e3Loop(); } else { if (!D) { E3.start(dropNew(S.dropH || 1)); } E3.frame(); } } else if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'life') { lifeLoop(); const cv = document.getElementById('lifec'); if (cv) cv.onclick = () => { if (S.life && S.life.hatched) { peep(); S.chickHop = performance.now(); } }; } if (S.screen === 'hold') { if (H.splat && H.splat3d) { if (holdMount3D()) E3.frame(); } else if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
+function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (use3D() && e3Mount()) { if (D && !D.done && D.t > 0) { if (!D.e3) { D.e3 = true; E3.start(D); } e3Loop(); } else { if (!D) { E3.start(dropNew(S.dropH || 1)); } E3.frame(); } } else if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'life') { lifeLoop(); const cv = document.getElementById('lifec'); if (cv) cv.onclick = () => { if (S.life && S.life.hatched) { peep(); S.chickHop = performance.now(); } }; } if (S.screen === 'crack') crackLoop(); if (S.screen === 'hold') { if (H.splat && H.splat3d) { if (holdMount3D()) E3.frame(); } else if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
 function bind() {
   const app = document.getElementById('app');
   app.onclick = (ev) => { const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
@@ -717,6 +795,7 @@ function bind() {
     if (d.droph) { S.dropH = +d.droph; D = null; save(); return render(); }
     if (d.lifelevel) { S.lifeLevel = d.lifelevel; save(); return render(); }
     if (d.lifespeed) { S.lifeSpeed = +d.lifespeed; save(); return render(); }
+    if (d.crackmode) { S.crackMode = d.crackmode; save(); return render(); }
     if (d.eggkind) { S.eggKind = d.eggkind; save(); return render(); }
     if (d.spoonkind) { S.spoonKind = d.spoonkind; HB = SPOONS[d.spoonkind]; save(); return render(); }
     if (d.method) { S.method = d.method; save(); return render(); }
@@ -747,6 +826,13 @@ function bind() {
       case 'snew': SE = newEggs(); return render();
       case 'sbatch': S.batch = simBatch(1000); return render();
       case 'fitgo': return go('fit');
+      case 'crackscreen': C = { on: false, taps: [], v: [0, 0, 0], hist: [] }; return go('crack');
+      case 'crackgo': crackStart(); return;
+      case 'crackyes': { const t = C.ask; t.cracked = true; C.ask = null; C.cracked = true; C.crackV = t.v; C.cracks = 1; crackSave(true); return render(); }
+      case 'crackno': C.ask.cracked = false; C.ask = null; return render();
+      case 'tapbtn': crackTap(+(S.tapv || 0.4) * (0.9 + Math.random() * 0.2), 40); return;
+      case 'crackcopy': { const rows = ['run,when,real,tap,speed_m_s,stop_g,cracked']; (S.crackRuns || []).forEach((r, i) => r.taps.forEach((t, j) => rows.push([i + 1, r.when, r.real, j + 1, t.v, t.g, t.cracked].join(','))));
+        navigator.clipboard && navigator.clipboard.writeText(rows.join('\n')).then(() => { const e = document.getElementById('copied'); if (e) e.textContent = 'Copied.'; }); return; }
       case 'lifestart': S.life = { seed: (Math.random() * 2 ** 31) | 0, level: S.lifeLevel || 'cute', speed: S.lifeSpeed || 86400000, start: Date.now(), turns: {}, side: 0 }; S.candling = false; save(); return render();
       case 'candle': S.candling = !S.candling; return render();
       case 'turn': { const d = Math.floor(lifeDay(S.life)); S.life.turns[d] = (S.life.turns[d] || 0) + 1; S.life.side = (S.life.side || 0) + 1; S.turnAnim = performance.now(); save(); return render(); }
