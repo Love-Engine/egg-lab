@@ -39,7 +39,10 @@ export const P = {
   yolkBurstF: 25,       /* the yolk's membrane bursts when the yolk is stopped harder than this, N (ASSUMED: about from 60 cm; the owner's end-on squeeze burst a yolk at 44 N on the whole egg) */
   tetherMax: 0.06,      /* thick white lets go of the yolk only when pulled this far from it, m (ASSUMED: it clings) */          /* how many pieces the thick white is made of */
   wall: 0.0004,          /* shell and membrane thickness: the length of the slit the white oozes through, m (ASSUMED) */
-  subSteps: 20, detail: 13,
+  /* the physics always moves in the same small steps, whatever the screen's frame rate: bigger steps made the shell and membrane stiffer, so on a
+     slow phone (30 frames a second) nothing tore (found by the owner, 2026-12-03). A frame does at most maxSub steps; a phone that can't keep up
+     sees the moment of impact in slight slow motion rather than a different egg */
+  hStep: 1 / 1200, maxSub: 40, whiteStep: 1 / 360, detail: 13,
 };
 
 function eggRadius(y) { const L = EGG_L, B = EGG_B, w = EGG_W, q = (L * L - 4 * y * y) / (L * L + 8 * w * y + 4 * w * w); return q > 0 ? B / 2 * Math.sqrt(q) : 0; }
@@ -168,7 +171,7 @@ export function createEggSystem(container) {
     if (Y.free || E.sealed === false && E.liq < 0.05 * E.liq0) { const n = Math.round(vy / Wvp), R = E.R; for (let k = 0; k < n; k++) { const u = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(Math.cbrt(R()) * P.yolkR * 0.9);
         const i = addPiece(Y.x.x + u.x, Math.max(Wd0 * 0.5, Y.x.y + u.y), Y.x.z + u.z, Y.v.x, Y.v.y, Y.v.z, 1); if (i >= 0) linkNear(i); } }
     else { E.thick += vy; E.liq += vy; E.yolkShare = vy / E.thick; } }
-  function whiteStep(dt) { if (!Wn) return; const ns = 6, hs = dt / ns, w = 1 / Wm, k = P.whiteG * Wd0, at = 1 / (k * hs * hs), cell = Wd0 * 1.2, Y = E.yolk;
+  function whiteStep(dt) { if (!Wn) return; E.wacc = (E.wacc || 0) + dt; const ns = Math.floor(E.wacc / P.whiteStep + 1e-9); E.wacc -= ns * P.whiteStep; if (!ns) return; const hs = P.whiteStep, w = 1 / Wm, k = P.whiteG * Wd0, at = 1 / (k * hs * hs), cell = Wd0 * 1.2, Y = E.yolk;
     const ax = P.yolkR * (1 + 0.3 * (Y.sq || 0)), ay = P.yolkR * (1 - 0.26 * (Y.sq || 0));
     for (let s2 = 0; s2 < ns; s2++) {
       for (let i = 0; i < Wn * 3; i++) WP[i] = WX[i];
@@ -412,7 +415,8 @@ export function createEggSystem(container) {
       for (let i = 0; i < n; i += 2) { const dx = x[i * 3] - Y.x.x, dy = x[i * 3 + 1] - Y.x.y, dz = x[i * 3 + 2] - Y.x.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > R2) continue; const d = Math.sqrt(d2) || 1; sx += dx / d; sy += Math.max(0, dy) / d; sz += dz / d; c++; }
       if (c === 0 || Math.hypot(sx, sy, sz) / c > 0.6) { Y.free = true; E.V0 = Math.max(0, E.liq); E.log.push({ t: +E.t.toFixed(4), event: 'yolk out' }); } } }
 
-  function step(dt) { if (!E) return; dt = Math.min(dt, 1 / 30); const ns = P.subSteps, hs = dt / ns;
+  function step(dtFrame) { if (!E) return; const hs = P.hStep; E.acc = (E.acc || 0) + dtFrame; let ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs;
+    if (!ns) return; const dt = ns * hs; /* the time the physics actually moved this frame */
     if (!E.sleeping) for (let s = 0; s < ns; s++) { E.t += hs; substep(hs); }
     else E.t += dt;
     /* the white that left this frame lands under the opening (the first rush also throws out fingers of thin white) */
