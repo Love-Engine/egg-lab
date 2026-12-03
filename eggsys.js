@@ -34,7 +34,10 @@ export const P = {
   rateMin: 0.001,       /* the law is carried on below the slowest measured rate (0.1 per second) to here, so a resting heap barely creeps (ASSUMED) */
   whiteG: 50,           /* the thick white's springiness, Pa (ASSUMED: set so a heap of it stands about 5 mm, as in the owner's pan photo; not measured) */
   whiteBreak: 1.8,      /* a strand of thick white snaps when pulled to this many times the length it has settled to (ASSUMED) */
-  whiteN: 420,          /* how many pieces the thick white is made of */
+  whiteN: 420,
+  yolkK: 1.3594, yolkN: 0.8632, /* hen yolk is close to a plain liquid: k = 1.36 Pa s^n, n = 0.86, measured (Foods 2021, 10, 3130) */
+  yolkBurstF: 25,       /* the yolk's membrane bursts when the yolk is stopped harder than this, N (ASSUMED: about from 60 cm; the owner's end-on squeeze burst a yolk at 44 N on the whole egg) */
+  tetherMax: 0.06,      /* thick white lets go of the yolk only when pulled this far from it, m (ASSUMED: it clings) */          /* how many pieces the thick white is made of */
   wall: 0.0004,          /* shell and membrane thickness: the length of the slit the white oozes through, m (ASSUMED) */
   subSteps: 20, detail: 13,
 };
@@ -84,26 +87,26 @@ export function createEggSystem(container) {
 
   /* ---------- the white on the floor: the same thin-film flow as the drop page ---------- */
   const h = new Float32Array(N * N), stop = new Float32Array(N * N), hk = new Float32Array(N * N), stopK = new Float32Array(N * N);
-  const hData = new Uint16Array(N * N * 2), hTex = new THREE.DataTexture(hData, N, N, THREE.RGFormat, THREE.HalfFloatType);
+  const hData = new Uint16Array(N * N * 4), hTex = new THREE.DataTexture(hData, N, N, THREE.RGBAFormat, THREE.HalfFloatType); const hy = new Float32Array(N * N), hys = new Float32Array(N * N); /* r: all, g: thick white, b: burst yolk */
   hTex.magFilter = hTex.minFilter = THREE.LinearFilter; hTex.needsUpdate = true;
   const fluidMat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false,
     uniforms: { hTex: { value: hTex }, texel: { value: 1 / N }, cellM: { value: DX }, sunDir: { value: new THREE.Vector3(-0.25, 0.6, 0.15).normalize() }, rimDir: { value: new THREE.Vector3(0.05, 0.35, -0.6).normalize() } },
     vertexShader: `varying vec2 vUv; varying vec3 vW; void main(){ vUv = uv; vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`,
     fragmentShader: `uniform sampler2D hTex; uniform float texel, cellM; uniform vec3 sunDir, rimDir; varying vec2 vUv; varying vec3 vW;
-      float H(vec2 u){ return texture2D(hTex, u).r; } float K(vec2 u){ return texture2D(hTex, u).g; }
+      float H(vec2 u){ return texture2D(hTex, u).r; } float K(vec2 u){ return texture2D(hTex, u).g; } float Yk(vec2 u){ return texture2D(hTex, u).b; }
       void main(){ float hh = H(vUv); float a = smoothstep(0.55, 1.05, hh); if (a < 0.01) discard;
         float sx = (H(vUv + vec2(texel,0.)) - H(vUv - vec2(texel,0.))) * 0.001 / (2.0*cellM) * 2.2, sz = (H(vUv - vec2(0.,texel)) - H(vUv + vec2(0.,texel))) * 0.001 / (2.0*cellM) * 2.2;
         vec3 n = normalize(vec3(-sx, 1.0, -sz)), V = normalize(cameraPosition - vW), r = reflect(-V, n);
         float fres = 0.025 + 0.975 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
         vec3 sky = mix(vec3(0.30,0.32,0.36), vec3(0.92,0.95,1.0), smoothstep(-0.05, 0.7, r.y));
         float spec = pow(max(dot(r, sunDir), 0.0), 220.0) * 3.0 + pow(max(dot(r, rimDir), 0.0), 120.0) * 1.6;
-        float milk = clamp(hh / 9.0 + K(vUv) / 5.0, 0.06, 0.72); /* thick white is cloudy, not glassy */ vec3 body = vec3(0.95, 0.95, 0.9);
+        float milk = clamp(hh / 9.0 + K(vUv) / 5.0, 0.06, 0.72); /* thick white is cloudy, not glassy */ float yf = clamp(Yk(vUv) / max(hh, 0.001) * 1.6, 0.0, 1.0); vec3 body = mix(vec3(0.95, 0.95, 0.9), vec3(0.93, 0.52, 0.07), yf); milk = mix(milk, 0.95, yf); /* burst yolk streaks through it */
         vec3 col = body * milk + sky * fres * 1.4 + vec3(spec); float alpha = a * clamp(milk + fres * 1.2 + spec, 0.0, 0.96);
         gl_FragColor = vec4(col / max(alpha, 0.001) * a, alpha); }` });
   const fluidGeo = new THREE.PlaneGeometry(EXT, EXT); fluidGeo.rotateX(-Math.PI / 2);
   const fluid = new THREE.Mesh(fluidGeo, fluidMat); fluid.position.y = 0.0006; fluid.renderOrder = 2; scene.add(fluid);
   const cell = (x, z) => { const i = Math.floor((x + EXT / 2) / DX), j = Math.floor((z + EXT / 2) / DX); return i >= 0 && j >= 0 && i < N && j < N ? j * N + i : -1; };
-  const hAt = (x, z) => { const c = cell(x, z); return c < 0 ? 0 : h[c] + hk[c]; };
+  const hAt = (x, z) => { const c = cell(x, z); return c < 0 ? 0 : h[c] + hk[c] + hy[c]; };
   function deposit(x, z, vol, radius, arr = h) { let wsum = 0; const ws = []; const i0 = Math.max(0, Math.floor((x - 3 * radius + EXT / 2) / DX)), i1 = Math.min(N - 1, Math.floor((x + 3 * radius + EXT / 2) / DX)), j0 = Math.max(0, Math.floor((z - 3 * radius + EXT / 2) / DX)), j1 = Math.min(N - 1, Math.floor((z + 3 * radius + EXT / 2) / DX));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const cx = (i + 0.5) * DX - EXT / 2, cz = (j + 0.5) * DX - EXT / 2, d2 = (cx - x) ** 2 + (cz - z) ** 2; if (d2 < 9 * radius * radius) { const w = Math.exp(-d2 / (radius * radius)); ws.push([j * N + i, w]); wsum += w; } }
     if (!wsum) { const c = cell(x, z); if (c >= 0) arr[c] += vol / (DX * DX); return; } for (const [c, w] of ws) arr[c] += vol * w / wsum / (DX * DX); }
@@ -129,7 +132,7 @@ export function createEggSystem(container) {
       t += dt; steps++; } }
   const hs = new Float32Array(N * N), hks = new Float32Array(N * N), tmp = new Float32Array(N * N);
   function blur(A) { for (let pass = 0; pass < 2; pass++) { for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { let s = 0, w = 0; for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= N || jj >= N) continue; const ww = (di ? 1 : 2) * (dj ? 1 : 2); s += A[jj * N + ii] * ww; w += ww; } tmp[j * N + i] = s / w; } A.set(tmp); } }
-  function drawFluid() { for (let k = 0; k < N * N; k++) { hs[k] = h[k] + hk[k]; hks[k] = hk[k]; } blur(hks); blur(hs); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = ((N - 1 - j) * N + i) * 2; hData[o] = THREE.DataUtils.toHalfFloat(hs[j * N + i] * 1000); hData[o + 1] = THREE.DataUtils.toHalfFloat(hks[j * N + i] * 1000); } hTex.needsUpdate = true; }
+  function drawFluid() { for (let k = 0; k < N * N; k++) { hs[k] = h[k] + hk[k] + hy[k]; hks[k] = hk[k]; hys[k] = hy[k]; } blur(hks); blur(hs); blur(hys); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = ((N - 1 - j) * N + i) * 4, k = j * N + i; hData[o] = THREE.DataUtils.toHalfFloat(hs[k] * 1000); hData[o + 1] = THREE.DataUtils.toHalfFloat(hks[k] * 1000); hData[o + 2] = THREE.DataUtils.toHalfFloat(hys[k] * 1000); hData[o + 3] = 0; } hTex.needsUpdate = true; }
 
   /* ---------- the egg ---------- */
   const M = eggMesh(P.detail), V_REST = volumeOf(M.rest, M.tris);
@@ -141,19 +144,30 @@ export function createEggSystem(container) {
      to how it is being stretched (so it flows), at a rate set by the measured power law (fast stretching flows easily, slow stretching barely),
      and it snaps when pulled too far too fast. Pieces that touch join. On the floor it is drawn as the same glossy film; in the air as itself */
   const MAXW = 900, WX = new Float64Array(MAXW * 3), WP = new Float64Array(MAXW * 3), WV = new Float64Array(MAXW * 3);
-  const whiteMat = new THREE.MeshPhysicalMaterial({ color: 0xf3f2ea, roughness: 0.12, transparent: true, opacity: 0.8, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.6 });
-  const whiteBits = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 9), whiteMat, MAXW); whiteBits.count = 0; whiteBits.castShadow = true; scene.add(whiteBits);
-  let Wn = 0, Wl = [], Wset = new Map(), Wdeg = new Uint8Array(MAXW), Wacc = 0, Wanchor = null, Wd0 = 0.0037, Wvp = 0, Wm = 0;
-  function whiteReset() { Wdeg.fill(0); Wn = 0; Wl = []; Wset = new Map(); Wacc = 0; Wanchor = null; whiteBits.count = 0; }
+  const whiteMat = new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.12, transparent: true, opacity: 0.55, clearcoat: 1, clearcoatRoughness: 0.08, envMapIntensity: 1.6 });
+  const whiteBits = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 12, 9), whiteMat, MAXW); whiteBits.count = 0; whiteBits.castShadow = true; whiteBits.frustumCulled = false; scene.add(whiteBits); const C_WHITE = new THREE.Color(0xf3f2ea), C_YOLK = new THREE.Color(0xf29a12); for (let i = 0; i < MAXW; i++) whiteBits.setColorAt(i, C_WHITE); /* colours on from the start, so the shader is built with them */
+  let Wn = 0, Wl = [], Wset = new Map(), Wdeg = new Uint8Array(MAXW), Wk = new Uint8Array(MAXW), Yt = [], Ytset = new Set(), Wacc = 0, Wanchor = null, Wd0 = 0.0037, Wvp = 0, Wm = 0;
+  function whiteReset() { Wdeg.fill(0); Wk.fill(0); Yt = []; Ytset = new Set(); Wn = 0; Wl = []; Wset = new Map(); Wacc = 0; Wanchor = null; whiteBits.count = 0; }
   function whiteInit(vol) { Wvp = vol / P.whiteN; Wd0 = Math.cbrt(Wvp); Wm = Wvp * RHO; }
   function link(i, j, rest) { const k = Math.min(i, j) * 1000 + Math.max(i, j); if (Wset.has(k) || Wdeg[i] >= 12 || Wdeg[j] >= 12) return; Wdeg[i]++; Wdeg[j]++; const L = { i, j, rest, prev: rest, broke: false }; Wset.set(k, L); Wl.push(L); }
+  /* the thick white clings to the yolk: a tether from each piece that comes near it, at its natural place hugging the yolk */
+  function tether(i) { if (Ytset.has(i) || Yt.length > 260 || E.yolk.burst) return; Ytset.add(i); Yt.push({ i, rest: P.yolkR + 0.6 * Wd0, prev: 0, broke: false }); }
+  function linkNear(i) { for (let j = 0; j < Wn; j++) { if (j === i) continue; const d = Math.hypot(WX[i * 3] - WX[j * 3], WX[i * 3 + 1] - WX[j * 3 + 1], WX[i * 3 + 2] - WX[j * 3 + 2]); if (d < 1.4 * Wd0) link(i, j, Math.max(d, 0.85 * Wd0)); } } /* a new piece is part of the mass at once */
+  function addPiece(x, y, z, vx, vy, vz, kind) { if (Wn >= MAXW) return -1; const i = Wn++; WX[i * 3] = x; WX[i * 3 + 1] = y; WX[i * 3 + 2] = z; WV[i * 3] = vx; WV[i * 3 + 1] = vy; WV[i * 3 + 2] = vz; Wk[i] = kind; return i; }
   function whiteSpawn(vol, mouth, out, vel, speed) { Wacc += vol;
-    while (Wacc >= Wvp && Wn < MAXW) { Wacc -= Wvp; const i = Wn++, R = E.R, j = 0.6 * Wd0;
+    while (Wacc >= Wvp && Wn < MAXW) { Wacc -= Wvp; const i = Wn++, R = E.R, j = 0.6 * Wd0; Wk[i] = E.yolkShare && R() < E.yolkShare ? 1 : 0;
       const tx = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(2 * j).projectOnPlane(out);
       WX[i * 3] = mouth.x + out.x * Wd0 * 0.7 + tx.x; WX[i * 3 + 1] = Math.max(Wd0 * 0.4, mouth.y + out.y * Wd0 * 0.7 + tx.y); WX[i * 3 + 2] = mouth.z + out.z * Wd0 * 0.7 + tx.z;
       const sp = Math.min(speed * 0.2, 0.25); /* the thick white is too stiff to jet: it comes out slower than the pressure alone would push water (ASSUMED share) */ WV[i * 3] = vel.x + out.x * sp; WV[i * 3 + 1] = vel.y + out.y * sp; WV[i * 3 + 2] = vel.z + out.z * sp;
-      if (Wanchor && !Wanchor.broke && Wanchor.i >= 0) link(Wanchor.i, i, Wd0); /* it comes out joined to what came before it */
-      Wanchor = { i, s: E.mouthIdx, rest: Wd0, broke: false }; } }
+      if (Wanchor && !Wanchor.broke && Wanchor.i >= 0) link(Wanchor.i, i, Wd0); /* it comes out joined to what came before it */ linkNear(i);
+      Wanchor = { i, s: E.mouthIdx, rest: Wd0, broke: false };
+      const Y = E.yolk; if (!Y.burst && Math.hypot(WX[i * 3] - Y.x.x, WX[i * 3 + 1] - Y.x.y, WX[i * 3 + 2] - Y.x.z) < 0.045) tether(i); /* it was round the yolk a moment ago: still tied to it */ } }
+  /* a burst yolk: out on the floor it becomes yellow pieces of the same soft body, with the yolk's own law; still inside, it leaves mixed with the white */
+  function burstYolk() { const Y = E.yolk; if (Y.burst) return; Y.burst = true; yolk.visible = false; Yt.forEach((t) => (t.broke = true)); const vy = 4 / 3 * Math.PI * P.yolkR ** 3;
+    E.log.push({ t: +E.t.toFixed(4), event: 'yolk burst', inside: !Y.free });
+    if (Y.free || E.sealed === false && E.liq < 0.05 * E.liq0) { const n = Math.round(vy / Wvp), R = E.R; for (let k = 0; k < n; k++) { const u = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(Math.cbrt(R()) * P.yolkR * 0.9);
+        const i = addPiece(Y.x.x + u.x, Math.max(Wd0 * 0.5, Y.x.y + u.y), Y.x.z + u.z, Y.v.x, Y.v.y, Y.v.z, 1); if (i >= 0) linkNear(i); } }
+    else { E.thick += vy; E.liq += vy; E.yolkShare = vy / E.thick; } }
   function whiteStep(dt) { if (!Wn) return; const ns = 6, hs = dt / ns, w = 1 / Wm, k = P.whiteG * Wd0, at = 1 / (k * hs * hs), cell = Wd0 * 1.2, Y = E.yolk;
     const ax = P.yolkR * (1 + 0.3 * (Y.sq || 0)), ay = P.yolkR * (1 - 0.26 * (Y.sq || 0));
     for (let s2 = 0; s2 < ns; s2++) {
@@ -161,7 +175,7 @@ export function createEggSystem(container) {
       for (let i = 0; i < Wn; i++) { WV[i * 3 + 1] -= G * hs; WX[i * 3] += WV[i * 3] * hs; WX[i * 3 + 1] += WV[i * 3 + 1] * hs; WX[i * 3 + 2] += WV[i * 3 + 2] * hs; }
       /* links: spring, slow flow (Maxwell: rest length relaxes in eta/G, eta from the measured law at this strain rate), snapping */
       for (const L of Wl) { if (L.broke) continue; const a = L.i * 3, b = L.j * 3, dx = WX[a] - WX[b], dy = WX[a + 1] - WX[b + 1], dz = WX[a + 2] - WX[b + 2], d = Math.hypot(dx, dy, dz); if (d < 1e-9) continue;
-        L.rs = 0.9 * (L.rs || 0) + 0.1 * Math.abs(d - L.prev) / (L.rest * hs); const rate = Math.min(P.rateMax, Math.max(P.rateMin, L.rs)), eta = P.thickK * Math.pow(rate, P.thickN - 1), tau = eta / P.whiteG;
+        L.rs = 0.9 * (L.rs || 0) + 0.1 * Math.abs(d - L.prev) / (L.rest * hs); const rate = Math.min(P.rateMax, Math.max(P.rateMin, L.rs)), ew = P.thickK * Math.pow(rate, P.thickN - 1), ey = P.yolkK * Math.pow(rate, P.yolkN - 1), nk = Wk[L.i] + Wk[L.j], eta = nk === 0 ? ew : nk === 2 ? ey : Math.sqrt(ew * ey), tau = eta / P.whiteG; /* white, yolk, or where they meet */
         L.rest += (d - L.rest) * (1 - Math.exp(-hs / tau)); L.prev = d;
         if (d > P.whiteBreak * L.rest + Wd0 * 0.5 && d > 1.5 * Wd0) { L.broke = true; continue; }
         const dl = -(d - L.rest) / (2 * w + at), nx = dx / d, ny = dy / d, nz = dz / d;
@@ -175,22 +189,29 @@ export function createEggSystem(container) {
       for (let i = 0; i < Wn; i++) { const gx = Math.floor(WX[i * 3] / cell), gy = Math.floor(WX[i * 3 + 1] / cell), gz = Math.floor(WX[i * 3 + 2] / cell);
         for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) { const Ls = grid.get(key(gx + a, gy + b, gz + c)); if (!Ls) continue;
           for (const j of Ls) { if (j <= i) continue; const dx = WX[i * 3] - WX[j * 3], dy = WX[i * 3 + 1] - WX[j * 3 + 1], dz = WX[i * 3 + 2] - WX[j * 3 + 2], d = Math.hypot(dx, dy, dz);
-            if (d < Wd0 * 0.85 && d > 1e-9) { const c2 = (Wd0 * 0.85 - d) * 0.25, nx = dx / d, ny = dy / d, nz = dz / d; WX[i * 3] += nx * c2; WX[i * 3 + 1] += ny * c2; WX[i * 3 + 2] += nz * c2; WX[j * 3] -= nx * c2; WX[j * 3 + 1] -= ny * c2; WX[j * 3 + 2] -= nz * c2; }
-            if (d < Wd0 * 0.98 && s2 === 0) link(i, j, Math.max(d, Wd0 * 0.85)); } } }
-      /* the yolk sits in it (the yolk is far heavier: the white gives way) */
-      for (let i = 0; i < Wn; i++) { const dx = WX[i * 3] - Y.x.x, dy = WX[i * 3 + 1] - Y.x.y, dz = WX[i * 3 + 2] - Y.x.z, u = Math.sqrt((dx * dx + dz * dz) / (ax * ax) + dy * dy / (ay * ay)); if (u >= 1 || u < 1e-6) continue;
-        const f = 1 / u - 1; WX[i * 3] += dx * f; WX[i * 3 + 1] += dy * f; WX[i * 3 + 2] += dz * f; }
+            if (d < Wd0 * 0.85 && d > 1e-9) { const c2 = (Wd0 * 0.85 - d) * 0.25, nx = dx / d, ny = dy / d, nz = dz / d; for (const A of [WX, WP]) { A[i * 3] += nx * c2; A[i * 3 + 1] += ny * c2; A[i * 3 + 2] += nz * c2; A[j * 3] -= nx * c2; A[j * 3 + 1] -= ny * c2; A[j * 3 + 2] -= nz * c2; } } /* making room moves pieces but gives them no speed: a pile settles, it doesn't spray */
+            if (d < Wd0 * 1.15 && s2 === 0) link(i, j, Math.max(d, Wd0 * 0.85)); } } }
+      /* tethers to the yolk: the white pulls the yolk and the yolk pulls the white, and stretched white slowly lets go (the same slow flow) */
+      if (!Y.burst) { const wy = 1 / P.yolkMass; for (const t of Yt) { if (t.broke) continue; const a = t.i * 3, dx = WX[a] - Y.x.x, dy = WX[a + 1] - Y.x.y, dz = WX[a + 2] - Y.x.z, d = Math.hypot(dx, dy, dz); if (d < 1e-9) continue;
+          if (d > P.tetherMax) { t.broke = true; continue; } t.rs = 0.9 * (t.rs || 0) + 0.1 * Math.abs(d - (t.prev || d)) / (t.rest * hs); t.prev = d;
+          const rate = Math.min(P.rateMax, Math.max(P.rateMin, t.rs)), tau = P.thickK * Math.pow(rate, P.thickN - 1) / P.whiteG; if (d < t.rest) continue;
+          t.rest += (d - t.rest) * (1 - Math.exp(-hs / tau)) * 0.25; /* it lets go of its place round the yolk more slowly than white lets go of white (ASSUMED) */
+          const dl = -(d - t.rest) / (w + wy + at), nx = dx / d, ny = dy / d, nz = dz / d; WX[a] += w * dl * nx; WX[a + 1] += w * dl * ny; WX[a + 2] += w * dl * nz;
+          Y.x.x -= wy * dl * nx; Y.x.y -= wy * dl * ny; Y.x.z -= wy * dl * nz; } }
+      /* the yolk sits in it (the yolk is far heavier: the white gives way); white that touches it sticks */
+      if (!Y.burst) for (let i = 0; i < Wn; i++) { const dx = WX[i * 3] - Y.x.x, dy = WX[i * 3 + 1] - Y.x.y, dz = WX[i * 3 + 2] - Y.x.z, u = Math.sqrt((dx * dx + dz * dz) / (ax * ax) + dy * dy / (ay * ay)); if (u >= 1 || u < 1e-6) continue;
+        const f = 1 / u - 1; WX[i * 3] += dx * f; WX[i * 3 + 1] += dy * f; WX[i * 3 + 2] += dz * f; WP[i * 3] += dx * f; WP[i * 3 + 1] += dy * f; WP[i * 3 + 2] += dz * f; if (s2 === 0) tether(i); }
       /* the floor: it wets the slate and grips it */
       const r = Wd0 * 0.45; for (let i = 0; i < Wn; i++) if (WX[i * 3 + 1] < r) { WX[i * 3 + 1] = r; WX[i * 3] = WP[i * 3] + (WX[i * 3] - WP[i * 3]) * 0.08; WX[i * 3 + 2] = WP[i * 3 + 2] + (WX[i * 3 + 2] - WP[i * 3 + 2]) * 0.08; } /* white on slate sticks: it creeps, it doesn't skate (ASSUMED grip) */
       for (let i = 0; i < Wn * 3; i++) WV[i] = (WX[i] - WP[i]) / hs;
-      for (let i = 0; i < Wn * 3; i++) { if (Math.abs(WV[i]) > 3) WV[i] = Math.sign(WV[i]) * 3; } } }
+      for (let i = 0; i < Wn * 3; i++) { if (Math.abs(WV[i]) > 1.5) WV[i] = Math.sign(WV[i]) * 1.5; } } }
   /* on the floor it is drawn as film (its thickness into the glossy film's thick layer); in the air, as itself */
-  function whiteDraw() { hk.fill(0); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(); let c = 0;
+  function whiteDraw() { hk.fill(0); hy.fill(0); const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), ps = new THREE.Vector3(); let c = 0;
     for (let i = 0; i < Wn; i++) { const y = WX[i * 3 + 1]; let low = true;
-      if (y < Wd0 * 2.2) { /* near the floor or in the heap: does it have white under it? count it into the film */ deposit(WX[i * 3], WX[i * 3 + 2], Wvp, Wd0 * 0.9, hk); } else low = false;
-      if (!low || y > Wd0 * 1.2) { const rr = Wd0 * (low ? 0.55 : 0.62); ps.set(WX[i * 3], y, WX[i * 3 + 2]); sc.set(rr, rr, rr); m.compose(ps, q, sc); whiteBits.setMatrixAt(c++, m); } }
-    whiteBits.count = c; whiteBits.instanceMatrix.needsUpdate = true; }
-  const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), dropMat, 40); drops.count = 0; drops.castShadow = true; scene.add(drops);
+      if (y < Wd0 * 3) { /* near the floor or in the heap: part of the one smooth wet surface */ deposit(WX[i * 3], WX[i * 3 + 2], Wvp, Wd0 * 0.9, Wk[i] ? hy : hk); } else low = false;
+      if (!low) { const rr = Wd0 * 0.7; ps.set(WX[i * 3], y, WX[i * 3 + 2]); sc.set(rr, rr, rr); m.compose(ps, q, sc); whiteBits.setColorAt(c, Wk[i] ? C_YOLK : C_WHITE); whiteBits.setMatrixAt(c++, m); } }
+    whiteBits.count = c; whiteBits.instanceMatrix.needsUpdate = true; if (whiteBits.instanceColor) whiteBits.instanceColor.needsUpdate = true; }
+  const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(1, 10, 8), dropMat, 40); drops.count = 0; drops.castShadow = true; drops.frustumCulled = false; scene.add(drops);
   let E = null, outer = null, inner = null, memMesh = null, crackLines = null;
 
   /* one plate: its particles, their places relative to the plate's centre at rest, and its current turn (kept between steps) */
@@ -222,7 +243,7 @@ export function createEggSystem(container) {
     E.plates = [makePlate(E, Array.from({ length: n }, (_, i) => i))];
     /* the yolk starts at the egg's centre, a little toward the blunt end where it floats (ASSUMED 2 mm) */
     tv.set(0, 0.002, 0).applyQuaternion(q0); E.yolk.x.set(tv.x, tv.y - low + show, tv.z);
-    whiteReset(); whiteInit(E.thick); buildMeshes(); drops.count = 0; drawFluid(); sync();
+    whiteReset(); whiteInit(E.thick); yolk.visible = true; hy.fill(0); buildMeshes(); drops.count = 0; drawFluid(); sync();
   }
   function triArea(x, a, b, c) { const ax = x[b * 3] - x[a * 3], ay = x[b * 3 + 1] - x[a * 3 + 1], az = x[b * 3 + 2] - x[a * 3 + 2], bx = x[c * 3] - x[a * 3], by = x[c * 3 + 1] - x[a * 3 + 1], bz = x[c * 3 + 2] - x[a * 3 + 2];
     return 0.5 * Math.hypot(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx); }
@@ -354,7 +375,7 @@ export function createEggSystem(container) {
   function substep2(hs, already) { const x = E.x, v = E.v, p = E.p, n = E.n, Y = E.yolk;
     if (!already) { /* the crack replaced the particles mid-step: their previous places are where they were before this step's move */ for (let i = 0; i < n; i++) { p[i * 3] = x[i * 3] - v[i * 3] * hs; p[i * 3 + 1] = x[i * 3 + 1] - v[i * 3 + 1] * hs; p[i * 3 + 2] = x[i * 3 + 2] - v[i * 3 + 2] * hs; } }
     if (!E.wc || E.wc.length !== n) E.wc = new Float64Array(n); for (let i = 0; i < n; i++) E.wc[i] = x[i * 3 + 1] <= 1e-5 ? 0 : E.w[i];
-    for (let it = 0; it < 2; it++) { if (E.cracked) volumeConstraint(hs); if (E.bonds.length) bondsSolve(hs); yolkContact(); floorContact(); shapeMatch(); floorContact(); }
+    for (let it = 0; it < 2; it++) { if (E.cracked) volumeConstraint(hs); if (E.bonds.length) bondsSolve(hs); if (!Y.burst) yolkContact(); floorContact(); shapeMatch(); floorContact(); }
     for (let i = 0; i < n * 3; i++) v[i] = (x[i] - p[i]) / hs;
     /* a safety on the solver, not physics: nothing moves faster than the egg hit the floor (a large correction in one small step would otherwise fling a light piece) */
     const vcap = (E.cracked || E.touched) ? Math.max(1, E.impactSpeed + 0.5) : 1e9; for (let i = 0; i < n; i++) { const a = Math.hypot(v[i * 3], v[i * 3 + 1], v[i * 3 + 2]); if (a > vcap) { const f = vcap / a; v[i * 3] *= f; v[i * 3 + 1] *= f; v[i * 3 + 2] *= f; } }
@@ -365,12 +386,17 @@ export function createEggSystem(container) {
       const k = Math.exp(-P.slosh * hs * E.liq / E.liq0);
       if (!Y.free) { Y.v.subVectors(Y.x, Y.p).multiplyScalar(1 / hs); Y.v.set(mx + (Y.v.x - mx) * k, my + (Y.v.y - my) * k, mz + (Y.v.z - mz) * k); Y.p.copy(Y.x).addScaledVector(Y.v, -hs); } /* the yolk swims in the same liquid */
       for (let i = 0; i < n; i++) { v[i * 3] = mx + (v[i * 3] - mx) * k; v[i * 3 + 1] = my + (v[i * 3 + 1] - my) * k; v[i * 3 + 2] = mz + (v[i * 3 + 2] - mz) * k; } }
-    Y.v.subVectors(Y.x, Y.p).multiplyScalar(1 / hs);
+    { const vo = Y.vo || Y.v.clone(); Y.v.subVectors(Y.x, Y.p).multiplyScalar(1 / hs); const a = Y.v.distanceTo(vo) / hs; Y.aS = (Y.aS || 0) + (a - (Y.aS || 0)) * Math.min(1, hs / 0.003); /* averaged over the few ms the liquid round it cushions the stop (ASSUMED 3 ms) */ Y.vo = Y.v.clone(); Y.inShell = !Y.free;
+      if (!Y.burst && E.t > 0.02 && P.yolkMass * Y.aS > P.yolkBurstF) burstYolk(); } /* the yolk bursts if it is stopped too hard */
     /* the membrane tears where it is pulled too far */
     let opened = 0, mx = 0, my = 0, mz = 0, mw = 0, area = 0;
     for (const b of E.bonds) { const a = b.a * 3, c = b.b * 3, d = Math.hypot(x[a] - x[c], x[a + 1] - x[c + 1], x[a + 2] - x[c + 2]); b.gap = d;
       if (!b.torn && b.rest > P.tearGap) { b.torn = true; opened++; if (E.firstTear < 0) E.firstTear = E.t; }
-      if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mx += wt * (x[a] + x[c]) / 2; my += wt * (x[a + 1] + x[c + 1]) / 2; mz += wt * (x[a + 2] + x[c + 2]) / 2; mw += wt; } }
+      if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += wt; const yb = (x[a + 1] + x[c + 1]) / 2; if (yb < (E.lowY ?? 1)) E.lowY = yb; } }
+    /* liquid leaves by the lowest openings: the mouth is the torn edge weighted toward the bottom (within about 5 mm of the lowest torn point) */
+    if (mw > 0) { const ylo = E.lowY; mw = 0; for (const b of E.bonds) { if (!b.torn) continue; const a = b.a * 3, c = b.b * 3, yb = (x[a + 1] + x[c + 1]) / 2, wt = Math.max(b.gap, P.leakW) * Math.exp(-(yb - ylo) / 0.005);
+        mx += wt * (x[a] + x[c]) / 2; my += wt * yb; mz += wt * (x[a + 2] + x[c + 2]) / 2; mw += wt; } }
+    E.lowY = undefined;
     E.mouthArea = area; E.mouthW = mw > 0 ? mw / Math.max(1, E.bonds.filter((b) => b.torn).length) : 0; if (opened) { E.sealed = false; E.log.push({ t: +E.t.toFixed(4), event: 'tear', links: opened }); }
     /* liquid leaves through the opening: Torricelli, from its pressure and how deep the opening sits under the egg's middle */
     if (!E.sealed && mw > 0) { let bi = -1, bg = -1; for (const b of E.bonds) if (b.torn && b.gap > bg) { bg = b.gap; bi = b.a; } E.mouthIdx = bi;
@@ -398,7 +424,7 @@ export function createEggSystem(container) {
       if (E.streaked && E.streakVol < 4e-6) { const vs = dThin * 0.4; E.streakVol += vs; for (let k = 0; k < 3; k++) streak(mx, mz, vs / 3, dirA + (E.R() - 0.5) * 2.4, 0.03 + E.R() * 0.04); deposit(mx, mz, dThin * 0.6, 0.0144, h); } /* the first rush throws thin white out in fingers */
       else deposit(mx, mz, dThin, 0.0144, h); }
     /* the liquid's share of each particle's mass leaves with it */
-    const f = E.liq / E.liq0; for (let i = 0; i < E.n; i++) { E.m[i] = E.ms[i] + E.ml[i] * f; E.w[i] = 1 / E.m[i]; }
+    const f = Math.min(1, E.liq / E.liq0); for (let i = 0; i < E.n; i++) { E.m[i] = E.ms[i] + E.ml[i] * f; E.w[i] = 1 / E.m[i]; }
     if (E.cracked && Math.abs(f - (E.lastF ?? 1)) > 0.02) { for (const pl of E.plates) restOffsets(E, pl); E.lastF = f; }
     flow(dt); whiteStep(dt); whiteDraw(); drawFluid();
     let n = 0; const mm = new THREE.Matrix4(); for (const q of E.drops) { if (!q.live) continue; q.v.y -= G * dt; q.p.addScaledVector(q.v, dt); if (q.p.y <= 0) { q.live = false; deposit(q.p.x, q.p.z, 4.2 * q.r ** 3, 0.003); continue; } mm.compose(q.p, new THREE.Quaternion(), new THREE.Vector3(q.r, q.r, q.r)); drops.setMatrixAt(n++, mm); } drops.count = n; drops.instanceMatrix.needsUpdate = true;
@@ -430,7 +456,7 @@ export function createEggSystem(container) {
   /* what happened, in numbers: for the page, and for checking against the owner's tests */
   function report() { if (!E) return null; const torn = E.bonds.filter((b) => b.torn).length;
     const outcome = !E.cracked ? 'whole' : E.sealed ? 'cracked, membrane held' : E.yolk.free ? 'torn open' : 'torn, oozing';
-    return { outcome, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
+    return { outcome, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), yolk_burst: !!E.yolk.burst, yolk_tethers: Yt.filter((t) => !t.broke).length, liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
   /* for checking: plates passing through each other (two plates' surfaces closer than the shell is thick, away from their shared crack) */
   function overlaps() { if (!E || E.plates.length < 2) return { crossings: 0 }; const x = E.x, cellS = 0.002, grid = new Map(), plateOf = new Int32Array(E.n); E.plates.forEach((pl, k) => { for (const i of pl.idx) plateOf[i] = k; });
     const key = (a, b, c) => a * 73856093 ^ b * 19349663 ^ c * 83492791; for (let i = 0; i < E.n; i++) { const k = key(Math.floor(x[i * 3] / cellS), Math.floor(x[i * 3 + 1] / cellS), Math.floor(x[i * 3 + 2] / cellS)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
@@ -439,5 +465,5 @@ export function createEggSystem(container) {
         for (const j of L) { if (j <= i || plateOf[j] === plateOf[i] || E.orig[j] === E.orig[i]) continue; const d = Math.hypot(x[i * 3] - x[j * 3], x[i * 3 + 1] - x[j * 3 + 1], x[i * 3 + 2] - x[j * 3 + 2]);
           const ri = Math.hypot(E.r[i * 3] - E.r[j * 3], E.r[i * 3 + 1] - E.r[j * 3 + 1], E.r[i * 3 + 2] - E.r[j * 3 + 2]); if (d < 0.0004 && ri > 0.006) cross++; } } }
     return { crossings: cross }; }
-  return { start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
+  return { debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
 }
