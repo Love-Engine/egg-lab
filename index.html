@@ -213,6 +213,7 @@ const V = {
     return `${top('choose', 'Crack an egg')}<h1>${verdict}</h1>
     ${C.on ? '' : `<div class="seg">${[['virtual', 'A simulated egg'], ['real', 'A real egg (data)']].map(([k, t]) => `<button aria-pressed="${(S.crackMode || 'virtual') === k}" data-crackmode="${k}">${t}</button>`).join('')}</div>
     <p class="small">${real ? 'Hold a real egg and your phone together in one hand, the egg’s side sticking out past the phone. Over a bowl, tap the egg on the bowl’s rim the way you’d crack it: gently first, a little harder each time, until it cracks. After each tap, say whether it cracked. The phone measures how fast you were moving just before each tap.' : 'Hold your phone like an egg and tap its edge on the rim of a bowl (gently: it only needs a knock, not a bash). A simulated egg cracks, or doesn’t, depending on how fast you hit and how strong this egg happens to be.'}</p>`}
+    ${C.on ? `<p class="small soft">Knocking on: <b>${surf()[1].toLowerCase()}</b></p>` : `<p class="small soft">What are you knocking it on?</p><div class="seg">${SURF.map(([k, t]) => `<button aria-pressed="${(S.crackOn || 'pan') === k}" data-crackon="${k}">${t}</button>`).join('')}</div>`}
     <canvas id="crackc" width="600" height="420"></canvas>
     <div class="row small"><div class="grow">Moving <b id="c-v">0.00</b> m/s</div><div class="grow">Taps <b>${taps.length}</b></div><div class="grow">${last ? `Last <b>${last.v.toFixed(2)}</b> m/s` : ''}</div></div>
     ${C.ask ? `<div class="note"><b>Did it crack?</b> That tap was ${C.ask.v.toFixed(2)} m/s.${C.ask.mic ? ` The microphone heard ${C.ask.mic.hz > 2500 && C.ask.mic.db > -20 ? 'a sharp, high sound' : 'a dull sound'} (a rough first guess, not a judgement: your answer is what counts).` : ''}<div class="row" style="margin-top:8px"><button class="btn grow" data-act="crackyes" style="margin:0;background:var(--bad)">It cracked</button><button class="btn alt grow" data-act="crackno" style="margin:0">Not yet</button></div></div>` : ''}
@@ -221,7 +222,7 @@ const V = {
     ${taps.length ? `<h2>This egg's taps</h2><table><tr><th>#</th><th>speed (m/s)</th><th>sharpest stop</th>${S.micOn ? '<th>heard</th>' : ''}<th>cracked</th></tr>${taps.map((t, i) => `<tr><td>${i + 1}</td><td>${t.v.toFixed(2)}</td><td>${(t.a / 9.81).toFixed(1)} g</td>${S.micOn ? `<td>${t.mic ? `${t.mic.db.toFixed(0)} dB, ${(t.mic.hz / 1000).toFixed(1)} kHz` : '–'}</td>` : ''}<td>${t.cracked == null ? '…' : t.cracked ? 'yes' : 'no'}</td></tr>`).join('')}</table>` : ''}
     ${C.cracked ? crackCompare(real) : ''}
     ${mine.length ? `<button class="btn alt" data-act="crackcopy">Copy my data (CSV)</button><p class="soft small" id="copied"></p>` : ''}
-    <div class="note small"><b>The physics, small:</b> your phone reads its motion about 60 times a second. A knock lasts a few thousandths of a second, so the phone can't see how hard the egg was hit; it measures how fast you were moving just before, which is what decides a crack for a given rim. The simulated eggs crack at about ${CR.median} m/s, varying egg to egg (an assumption until real taps pin it down). ${S.micOn ? 'The microphone is on (your testing switch below).' : 'It doesn’t use the microphone unless you switch it on below.'} Nothing is recorded but the numbers in the table, and they stay on your phone until you copy them.</div>
+    <div class="note small"><b>The physics, small:</b> your phone reads its motion about 60 times a second. A knock lasts a few thousandths of a second, so the phone can't see how hard the egg was hit; it measures how fast you were moving just before, which is what decides a crack for a given rim. On a ${surf()[1].toLowerCase()}, the simulated eggs crack at about ${surf()[2]} m/s, varying egg to egg (an assumption for each surface until real taps pin it down). ${S.micOn ? 'The microphone is on (your testing switch below).' : 'It doesn’t use the microphone unless you switch it on below.'} Nothing is recorded but the numbers in the table, and they stay on your phone until you copy them.</div>
     <div class="card small" style="margin-top:12px"><label style="display:flex;gap:10px;align-items:flex-start"><input type="checkbox" id="micsw" ${S.micOn ? 'checked' : ''} style="width:22px;height:22px;margin-top:2px">
       <span><b>Testing: let the microphone hear the knock.</b> Off unless you turn it on. While it's on, the phone listens on this screen only. For each knock it keeps two numbers, how loud and how high-pitched the sound was, and the sound itself is never saved or sent. It's for finding out whether a crack sounds different enough from a tap to be detected. Turning it off, or leaving this screen, stops the microphone.</span></label>
       ${S.micOn ? `<p class="soft" style="margin:6px 0 0">${MIC.ok ? 'Listening.' : MIC.err ? esc(MIC.err) : 'Starting…'}</p>` : ''}</div>`; },
@@ -302,7 +303,10 @@ let SE = null;
 // ---- crack an egg: the phone's motion sensor turns a knock on a bowl rim into an impact speed. A knock is too short for ~60 readings a second to
 // catch its peak, so the speed comes from the swing before it (integrated, reset whenever the phone is still). ASSUMED: simulated eggs crack on a
 // rim at a median 0.6 m/s with a Weibull spread of modulus 6 (the egg stand's), until real taps say otherwise; a cracked egg cracks further at 60% of that.
-const CR = { median: 0.6, m: 6, spike: 22, minV: 0.12 };
+const CR = { median: 0.6, m: 6, spike: 14, minV: 0.12 }; // the knock trigger: 14 m/s2 (about 1.4 g); the owner's first real knock read only 2.1 g at 60 readings a second
+// what it's knocked on changes everything: a thin metal rim focuses the blow, a flat counter spreads it. ASSUMED medians per surface until real taps say otherwise
+const SURF = [['pan', 'Saucepan rim', 0.6], ['bowl', 'Bowl rim', 0.8], ['flat', 'Flat counter', 1.2]];
+const surf = () => SURF.find((x) => x[0] === (S.crackOn || 'pan'));
 let C = { on: false, taps: [], v: [0, 0, 0], hist: [], still: 0, lock: 0, grav: null };
 // the testing microphone: only when the person switches it on; it keeps a running half-second of two numbers (loudness, pitch centre), never sound
 const MIC = { ok: false, err: '', stream: null, an: null, ring: [], timer: 0 };
@@ -314,7 +318,7 @@ async function micStart() { try { MIC.err = ''; MIC.stream = await navigator.med
     MIC.ok = true; } catch (e) { MIC.ok = false; MIC.err = 'The microphone isn’t available here (it was not allowed, or this page can’t ask for it).'; S.micOn = false; save(); } render(); }
 function micStop() { clearInterval(MIC.timer); if (MIC.stream) MIC.stream.getTracks().forEach((t) => t.stop()); MIC.stream = null; MIC.an = null; MIC.ok = false; MIC.ring = []; }
 function micAround(now) { const w = MIC.ring.filter((r) => Math.abs(r.t - now) < 160); if (!w.length) return null; const loud = w.reduce((a, b) => (b.db > a.db ? b : a)); return { db: loud.db, hz: loud.hz }; }
-function crackStrength() { const lam = CR.median / Math.pow(Math.LN2, 1 / CR.m); return lam * Math.pow(-Math.log(1 - Math.random()), 1 / CR.m); }
+function crackStrength() { const lam = surf()[2] / Math.pow(Math.LN2, 1 / CR.m); return lam * Math.pow(-Math.log(1 - Math.random()), 1 / CR.m); }
 function crackMotion(ev) { if (!C.on || C.cracked && S.crackMode !== 'real') return; C.got = true; if (C.src !== 'motion') return; const dt = Math.min(0.05, (ev.interval || 16) > 1 ? (ev.interval || 16) / 1000 : ev.interval || 0.016);
   let a = ev.acceleration && ev.acceleration.x != null ? [ev.acceleration.x, ev.acceleration.y, ev.acceleration.z] : null;
   if (!a) { const g = ev.accelerationIncludingGravity; if (!g || g.x == null) return; const gi = [g.x, g.y, g.z]; C.grav = C.grav ? C.grav.map((v, k) => 0.92 * v + 0.08 * gi[k]) : gi; a = gi.map((v, k) => v - C.grav[k]); } // no fused reading: take gravity out ourselves
@@ -334,17 +338,17 @@ function crackTap(v, a) { const tap = { v, a: Math.min(a, 160), t: Date.now(), c
   else { try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} }
   render(); }
 function tick() { try { if (!AC) return; const now = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.12, now + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06); o.connect(g); g.connect(AC.destination); o.start(now); o.stop(now + 0.07); } catch (e) {} }
-function crackSave(real) { const r = { real, when: new Date().toISOString(), taps: C.taps.map((t) => ({ v: +t.v.toFixed(3), g: +(t.a / 9.81).toFixed(2), cracked: !!t.cracked, mic_db: t.mic ? +t.mic.db.toFixed(1) : '', mic_hz: t.mic ? Math.round(t.mic.hz) : '' })), crackV: C.crackV };
+function crackSave(real) { const r = { real, surface: S.crackOn || 'pan', when: new Date().toISOString(), taps: C.taps.map((t) => ({ v: +t.v.toFixed(3), g: +(t.a / 9.81).toFixed(2), cracked: !!t.cracked, mic_db: t.mic ? +t.mic.db.toFixed(1) : '', mic_hz: t.mic ? Math.round(t.mic.hz) : '' })), crackV: C.crackV };
   if (real) { S.crackRuns = (S.crackRuns || []).concat([r]); save(); } }
 function speedHist(vals, mark, mine = []) { const B = 30, w = 0.05, bins = Array(B).fill(0); vals.forEach((v) => bins[Math.min(B - 1, Math.floor(v / w))]++); const top = Math.max(...bins), X = (v) => 20 + v / (B * w) * 560;
   return `<svg viewBox="0 0 600 170" style="width:100%;height:auto" role="img" aria-label="speeds at which simulated eggs crack, with yours marked">${bins.map((n, i) => `<rect x="${X(i * w) + 1}" y="${130 - n / top * 110}" width="${560 / B - 2}" height="${n / top * 110}" fill="var(--line)"/>`).join('')}
     ${mine.map((v) => `<line x1="${X(v)}" x2="${X(v)}" y1="20" y2="130" stroke="var(--soft)" stroke-dasharray="3 3"/>`).join('')}<line x1="${X(mark)}" x2="${X(mark)}" y1="12" y2="130" stroke="var(--yolk)" stroke-width="4"/>
     ${[0, 0.25, 0.5, 0.75, 1, 1.25, 1.5].map((v) => `<text x="${X(v)}" y="150" font-size="14" text-anchor="middle" fill="var(--soft)">${v}</text>`).join('')}<text x="580" y="166" font-size="13" text-anchor="end" fill="var(--soft)">m/s</text></svg>`; }
-function crackCompare(real) { const mine = (S.crackRuns || []).map((r) => r.crackV).filter(isFinite), sims = Array.from({ length: 1000 }, crackStrength);
+function crackCompare(real) { const mine = (S.crackRuns || []).filter((r) => (r.surface || 'pan') === (S.crackOn || 'pan')).map((r) => r.crackV).filter(isFinite), sims = Array.from({ length: 1000 }, crackStrength);
   const below = sims.filter((x) => x < C.crackV).length / 10;
   return `<h2>${real ? 'Your egg against 1,000 simulated eggs' : 'This egg against 1,000 others'}</h2>${speedHist(sims, C.crackV, mine)}
     <p class="small">${real ? `Your real egg cracked at ${C.crackV.toFixed(2)} m/s: it took a harder knock than ${Math.round(below)}% of the simulated eggs.` : `It cracked at ${C.crackV.toFixed(2)} m/s; ${Math.round(below)}% of simulated eggs would have cracked more easily.`}
-    ${real && mine.length ? ` Your real eggs so far: ${mine.map((x) => x.toFixed(2)).join(', ')} m/s.` : ''} ${real ? 'Every real egg you crack is a measurement: when yours and the simulated ones disagree, the simulation is what changes.' : 'Now try a real one: switch to "A real egg (data)".'}</p>`; }
+    ${real && mine.length ? ` Your real eggs on a ${surf()[1].toLowerCase()} so far: ${mine.map((x) => x.toFixed(2)).join(', ')} m/s.` : ''} ${real ? 'Every real egg you crack is a measurement: when yours and the simulated ones disagree, the simulation is what changes.' : 'Now try a real one: switch to "A real egg (data)".'}</p>`; }
 function crackDraw(t) { const cv = document.getElementById('crackc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, H = 420, dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
   g.fillStyle = dark ? '#22262c' : '#f4efe5'; g.fillRect(0, 0, W, H);
   // the bowl, seen from the side, and its rim
@@ -809,6 +813,7 @@ function bind() {
     if (d.droph) { S.dropH = +d.droph; D = null; save(); return render(); }
     if (d.lifelevel) { S.lifeLevel = d.lifelevel; save(); return render(); }
     if (d.lifespeed) { S.lifeSpeed = +d.lifespeed; save(); return render(); }
+    if (d.crackon) { S.crackOn = d.crackon; save(); return render(); }
     if (d.crackmode) { S.crackMode = d.crackmode; save(); return render(); }
     if (d.eggkind) { S.eggKind = d.eggkind; save(); return render(); }
     if (d.spoonkind) { S.spoonKind = d.spoonkind; HB = SPOONS[d.spoonkind]; save(); return render(); }
@@ -845,7 +850,7 @@ function bind() {
       case 'crackyes': { const t = C.ask; t.cracked = true; C.ask = null; C.cracked = true; C.crackV = t.v; C.cracks = 1; crackSave(true); return render(); }
       case 'crackno': C.ask.cracked = false; C.ask = null; return render();
       case 'tapbtn': crackTap(+(S.tapv || 0.4) * (0.9 + Math.random() * 0.2), 40); return;
-      case 'crackcopy': { const rows = ['run,when,real,tap,speed_m_s,stop_g,cracked,mic_peak_db,mic_pitch_hz']; (S.crackRuns || []).forEach((r, i) => r.taps.forEach((t, j) => rows.push([i + 1, r.when, r.real, j + 1, t.v, t.g, t.cracked, t.mic_db ?? '', t.mic_hz ?? ''].join(','))));
+      case 'crackcopy': { const rows = ['run,when,real,surface,tap,speed_m_s,stop_g,cracked,mic_peak_db,mic_pitch_hz']; (S.crackRuns || []).forEach((r, i) => r.taps.forEach((t, j) => rows.push([i + 1, r.when, r.real, r.surface || 'pan', j + 1, t.v, t.g, t.cracked, t.mic_db ?? '', t.mic_hz ?? ''].join(','))));
         navigator.clipboard && navigator.clipboard.writeText(rows.join('\n')).then(() => { const e = document.getElementById('copied'); if (e) e.textContent = 'Copied.'; }); return; }
       case 'lifestart': S.life = { seed: (Math.random() * 2 ** 31) | 0, level: S.lifeLevel || 'cute', speed: S.lifeSpeed || 86400000, start: Date.now(), turns: {}, side: 0 }; S.candling = false; save(); return render();
       case 'candle': S.candling = !S.candling; return render();
