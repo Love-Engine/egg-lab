@@ -38,6 +38,7 @@ table{width:100%;border-collapse:collapse;font-size:15px}td,th{padding:6px 4px;b
 .note{background:var(--hl);border-radius:12px;padding:12px 14px;margin:12px 0}
 svg.stand{width:100%;height:auto;display:block;margin:6px 0}
 .ftwrap{position:relative;margin:10px 0;border-radius:12px;overflow:hidden;cursor:crosshair;touch-action:manipulation}.ftwrap img{display:block;width:100%;height:auto}.ftsvg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+#dropc{width:100%;height:auto;display:block;margin:6px 0;border-radius:16px}
 #holdc{width:100%;max-width:420px;height:auto;display:block;margin:6px auto;border-radius:18px;touch-action:none}
 #spoonc{width:100%;height:auto;border-radius:14px;display:block;margin:8px 0}
 #spad{position:relative;height:170px;border-radius:16px;border:2px dashed var(--line);margin:10px 0;touch-action:none;user-select:none;-webkit-user-select:none;display:grid;place-items:end center;padding-bottom:10px;color:var(--soft);font-size:14px}#spad i{position:absolute;left:50%;top:100%;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:22px;background:var(--yolk);opacity:.35;pointer-events:none}
@@ -133,6 +134,7 @@ const V = {
     ${S.fit ? `<div class="note small"><b>These are your eggs</b>, from your photo: their real heights, with shells we have to guess. ${rockTxt(S.fit)} <button class="linkb" data-act="unfit">Use random eggs instead</button></div>`
       : `<button class="btn" data-act="fitgo" style="background:var(--yolk);color:#15191e">Make these my eggs, from a photo</button>`}
     <button class="btn" data-act="hold" style="background:var(--e)">Play: your phone is the spoon</button>
+    <button class="btn alt" data-act="drop">Play: drop an egg</button>
     <button class="btn alt" data-act="spoon">Play: egg and spoon race (on screen)</button>
     <p class="soft small">${e.cracked >= 0 ? `It was carrying ${(e.f[e.cracked] / 9.81).toFixed(1)} kg of the ${kg1(kg)} kg; it could take ${(e.str[e.cracked] / 9.81).toFixed(1)}. Its neighbours were carrying ${e.f.filter((_, i) => i !== e.cracked).map((x) => (x / 9.81).toFixed(1)).join(', ')} kg.` : 'Each egg has its own strength, and the eggs are a little different in height, so they never share the load evenly. The more yellow an egg, the closer it is to cracking.'}</p>
     ${simView(e)}<div class="row"><div class="grow"><div class="soft small">Books</div><div class="big">${e.books}</div><div class="soft">${kg1(kg)} kg with the board</div></div></div>
@@ -169,6 +171,13 @@ const V = {
     <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${H.on && !H.end ? '' : `<button class="btn" data-act="holdgo" style="background:var(--e)">${H.end ? 'Again' : 'Start'}</button>`}
     <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). ${S.eggKind === 'boiled' ? 'A boiled egg is set solid, so all of it turns as it rolls, and that makes it slower to roll away.' : 'A raw egg is liquid inside, and the liquid takes about 5 seconds to start turning with the shell, so on a rocking spoon only the shell rolls: a raw egg gets away from you more readily than a boiled one.'} Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
+  drop() { const hs = [[0.02, '2 cm'], [0.05, '5 cm'], [0.3, '30 cm'], [1.0, '1 m'], [1.5, '1.5 m']];
+    return `${top('sim', 'Drop an egg')}<h1>${D && D.done ? D.verdict : 'Drop an egg'}</h1>
+    <canvas id="dropc" width="600" height="600"></canvas>
+    <p class="small soft">How high</p><div class="seg">${hs.map(([v, t]) => `<button aria-pressed="${(S.dropH || 1) === v}" data-droph="${v}">${t}</button>`).join('')}</div>
+    <div class="seg" style="margin-top:8px">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}<button aria-pressed="${!!S.slowmo}" data-act="slowmo">Slow motion</button></div>
+    <button class="btn" data-act="dropgo" style="background:var(--yolk);color:#15191e">Drop it</button>
+    <div class="note small"><b>The physics, small</b>, from the efficiency engine's egg: the shell cracks on a hard floor from a few centimetres; it comes apart once the blow can also tear the membrane under it (about 6 cm); the yolk's sac bursts past about 30 cm; the spilled white spreads fast, then oozes, to a film about 3 mm thick. The engine marks the 6 cm and 30 cm figures as choices, not measurements, and a real drop is how they get checked.</div>`; },
   history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
     ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
 
@@ -243,6 +252,96 @@ function simAdd(e) { // one book on: where it lands moves the load's centre a li
   const F = (SIM.board + n * bookKg()) * 9.81; e.f = solve(F, e.cx, e.cy, e.gap); const i = e.f.findIndex((x, j) => x > e.str[j]); if (i >= 0) e.cracked = i; return e; }
 function simBatch(N) { const out = []; for (let k = 0; k < N; k++) { const e = newEggs(); while (e.cracked < 0 && e.books < 80) simAdd(e); out.push(e.books - 1); } return out; } // books held before the crack
 let SE = null;
+// ---- drop an egg: what the efficiency engine's egg layers say happens (membrane 1st order, fluid spreading 2nd order), drawn in 2.5D on a kitchen floor.
+// Engine numbers: cracks from a few cm; comes apart once the blow tears the membrane (tear energy set so under about 6 cm it holds together); yolk sac bursts
+// at 0.05 J (about 30 cm); white 1134.1 kg/m3, 0.0116 Pa s. ASSUMED here: 33 ml of white of which 60% thick, a 3 mm final film, the shapes and speeds of the pieces.
+let D = null, AC = null;
+function rnd(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function dropNew(h, opts = {}) { const R = rnd(Date.now() & 0xffffff), boiled = S.eggKind === 'boiled', jitter = 0.8 + 0.4 * R();
+  const out = boiled ? (h * jitter > 0.03 ? 'dented' : 'whole') : h * jitter < 0.03 ? 'whole' : h * jitter < 0.06 ? 'cracked' : 'splat';
+  const yolkBurst = out === 'splat' && 0.017 * 9.81 * h * jitter > 0.05, v = Math.sqrt(2 * 9.81 * h), d = { h, t: 0, ti: Math.sqrt(2 * h / 9.81), out, yolkBurst, v, R, x0: opts.x || 0, y0: opts.y || 0, vx: opts.vx || 0, vy: opts.vy || 0, done: false, sounded: false };
+  d.wob = Array.from({ length: 4 }, (_, i) => [R() * 6.28, i < 2 ? 0.05 + R() * 0.05 : 0.015 + R() * 0.02, i < 2 ? 2 + i : 5 + Math.floor(R() * 4)]); // the puddle's edge: a few slow waves
+  // the shell: two big pieces (the halves, broken at the waist) that tip out to either side, and a few small slivers
+  const a0 = R() * 6.28; d.bits = out !== 'splat' ? [] : [0, 1].map((k) => { const a = a0 + k * Math.PI + (R() - 0.5) * 0.6, sp = 0.3 + R() * 0.15;
+      return { big: true, x: Math.cos(a) * 0.012, y: Math.sin(a) * 0.012, z: 0.012, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 0.12 + R() * 0.15, rot: a + Math.PI / 2, w: (R() - 0.5) * 8, s: 0.02, rest: false, tilt: 0.6 + R() * 0.3 }; })
+    .concat(Array.from({ length: out === 'splat' ? 6 : 0 }, () => { const a = R() * 6.28, sp = 0.15 + R() * 0.45; return { big: false, x: 0, y: 0, z: 0.01, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 0.2 + R() * 0.6, rot: R() * 6.28, w: (R() - 0.5) * 25, s: 0.0035 + R() * 0.003, rest: false }; }));
+  d.drops = Array.from({ length: out === 'splat' ? 9 : 0 }, () => { const a = R() * 6.28, sp = 0.35 + R() * 0.7; return { x: 0, y: 0, z: 0.006, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, vz: 0.3 + R() * 0.6, r: 0.0022 + R() * 0.003, landed: false }; });
+  d.cracks = Array.from({ length: 6 }, () => { const pts = [[0, 0]]; let a = R() * 6.28; for (let k = 0; k < 5; k++) { a += (R() - 0.5) * 1.2; const l = pts[pts.length - 1]; pts.push([l[0] + Math.cos(a) * 0.004, l[1] + Math.sin(a) * 0.004]); } return pts; });
+  d.verdict = { whole: 'Not a scratch.', cracked: 'Cracked, but it held together.', splat: yolkBurst ? 'Splat. The yolk burst too.' : 'Splat, and the yolk survived.', dented: 'Cracked shell, nothing spilled: it was boiled.' }[out];
+  return d; }
+function sound(kind) { try { if (!AC) return; const now = AC.currentTime, len = kind === 'crack' ? 0.05 : 0.25, buf = AC.createBuffer(1, AC.sampleRate * len, AC.sampleRate), ch = buf.getChannelData(0);
+    for (let i = 0; i < ch.length; i++) { const t = i / AC.sampleRate; ch[i] = (Math.random() * 2 - 1) * Math.exp(-t / (kind === 'crack' ? 0.008 : 0.06)) * (kind === 'crack' && Math.random() < 0.02 ? 3 : 1); }
+    const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); src.buffer = buf; f.type = kind === 'crack' ? 'highpass' : 'lowpass'; f.frequency.value = kind === 'crack' ? 2500 : 900; g.gain.value = kind === 'crack' ? 0.6 : 0.5;
+    src.connect(f); f.connect(g); g.connect(AC.destination); src.start(now);
+    if (kind === 'splat') { const o = AC.createOscillator(), og = AC.createGain(); o.frequency.setValueAtTime(140, now); o.frequency.exponentialRampToValueAtTime(50, now + 0.08); og.gain.setValueAtTime(0.5, now); og.gain.exponentialRampToValueAtTime(0.001, now + 0.1); o.connect(og); og.connect(AC.destination); o.start(now); o.stop(now + 0.12); } } catch (e) {} }
+function dropStep(d, dt) { d.t += dt; const tau = d.t - d.ti; if (tau < 0) return;
+  if (!d.sounded) { d.sounded = true; if (d.out !== 'whole') sound('crack'); if (d.out === 'splat') setTimeout(() => sound('splat'), 25); try { navigator.vibrate && navigator.vibrate(d.out === 'splat' ? [30, 20, 90] : [20]); } catch (e) {} }
+  for (const b of d.bits) { if (b.rest) continue; b.vz -= 9.81 * dt; b.x += b.vx * dt; b.y += b.vy * dt; b.z += b.vz * dt; b.rot += b.w * dt;
+    if (b.z < 0) { b.z = 0; b.vz = -b.vz * 0.25; b.vx *= 0.5; b.vy *= 0.5; b.w *= 0.5; if (Math.abs(b.vz) < 0.05 && Math.hypot(b.vx, b.vy) < 0.02) b.rest = true; } }
+  for (const p of d.drops) { if (p.landed) continue; p.vz -= 9.81 * dt; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; if (p.z <= 0) { p.z = 0; p.landed = true; } }
+  if (tau > 3) d.done = true; }
+function puddleR(d, tau) { const V = 33e-6, rmax = Math.sqrt(V / (Math.PI * 0.003)); // fast splash, then the slow ooze of a viscous current
+  return rmax * (0.78 * (1 - Math.exp(-tau / 0.045)) + 0.22 * (1 - Math.exp(-tau / 1.1))); }
+function blob(g, P, cx, cy, r, wob, k, z = 0) { g.beginPath(); for (let i = 0; i <= 48; i++) { const a = i / 48 * 6.283; let m = 1; for (const [ph, amp, n] of wob) m += amp * k * Math.sin(n * a + ph);
+    const q = P(cx + Math.cos(a) * r * m, cy + Math.sin(a) * r * m, z); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); } g.closePath(); }
+function drawFloor(g, P, W, Hh, dark) { g.fillStyle = '#4a4f57'; g.fillRect(0, 0, W, Hh); const T = 0.15; // slate tiles, so the white shows the way it does on a real kitchen floor
+  for (let i = -4; i <= 4; i++) for (let j = -3; j <= 6; j++) { const q = [P(i * T - T / 2, j * T - T / 2, 0), P(i * T + T / 2, j * T - T / 2, 0), P(i * T + T / 2, j * T + T / 2, 0), P(i * T - T / 2, j * T + T / 2, 0)];
+    g.fillStyle = ((i + j) & 1) ? '#50565e' : '#4b5159'; g.beginPath(); g.moveTo(...q[0]); for (const v of q.slice(1)) g.lineTo(...v); g.closePath(); g.fill(); g.strokeStyle = '#3a3e44'; g.lineWidth = 3; g.stroke(); }
+  const lg = g.createLinearGradient(0, 0, 0, Hh); lg.addColorStop(0, 'rgba(255,255,255,.06)'); lg.addColorStop(1, 'rgba(0,0,0,.18)'); g.fillStyle = lg; g.fillRect(0, 0, W, Hh); }
+function drawEggAt(g, P, sc, se, ce, x, y, z, sq, cracks) { const a = 0.0285, b = 0.022, c = 0.021, e = P(x, y, z + c * sq), rx = b * sc / Math.sqrt(sq), ry = Math.hypot(a * se, c * ce * sq) * sc;
+  const eg = g.createRadialGradient(e[0] - rx * 0.35, e[1] - ry * 0.45, 2, e[0], e[1], Math.max(rx, ry) * 1.05); eg.addColorStop(0, '#fffefb'); eg.addColorStop(0.5, '#f4ead8'); eg.addColorStop(0.85, '#dccaa8'); eg.addColorStop(1, '#bfa983');
+  g.fillStyle = eg; g.beginPath(); g.ellipse(e[0], e[1], rx, ry, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(120,100,70,.5)'; g.lineWidth = 1.5; g.stroke();
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(e[0] - rx * 0.38, e[1] - ry * 0.5, rx * 0.16, ry * 0.09, -0.5, 0, 7); g.fill();
+  if (cracks) { g.save(); g.beginPath(); g.ellipse(e[0], e[1], rx, ry, 0, 0, 7); g.clip(); g.strokeStyle = 'rgba(90,70,45,.85)'; g.lineWidth = 1.6; for (const c2 of cracks) { g.beginPath(); c2.forEach(([u, v], i) => { const q = [e[0] + u * sc * 1.6, e[1] + ry * 0.55 + v * sc * 1.2]; i ? g.lineTo(...q) : g.moveTo(...q); }); g.stroke(); } g.restore(); } }
+function dropDraw(cv, d) { if (!cv || !d) return; const g = cv.getContext('2d'), W = cv.width, Hh = cv.height, sc = W / 0.22, el = 42 * Math.PI / 180, se = Math.sin(el), ce = Math.cos(el), cx = W / 2, cy = Hh * 0.62;
+  const tau = d.t - d.ti, shake = tau > 0 && tau < 0.08 && d.out !== 'whole' ? (1 - tau / 0.08) * 3 : 0, sx = (Math.random() - 0.5) * shake, sy = (Math.random() - 0.5) * shake;
+  const P = (x, y, z) => [cx + sx + (x + d.x0 * 0) * sc, cy + sy - (y * se + z * ce) * sc]; const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
+  drawFloor(g, P, W, Hh, dark);
+  if (tau < 0) { const z = d.h - 0.5 * 9.81 * d.t * d.t, sh = P(0, 0, 0), k = Math.max(0.25, 1 - z * 1.5); // falling: its shadow gathers and darkens as it nears the floor
+    const sg = g.createRadialGradient(sh[0], sh[1], 1, sh[0], sh[1], 0.03 * sc / k); sg.addColorStop(0, `rgba(20,20,20,${0.45 * k})`); sg.addColorStop(1, 'rgba(20,20,20,0)'); g.fillStyle = sg; g.beginPath(); g.ellipse(sh[0], sh[1], 0.03 * sc / k, 0.03 * se * sc / k, 0, 0, 7); g.fill();
+    drawEggAt(g, P, sc, se, ce, 0, 0, z, 1, null); return; }
+  if (d.out === 'whole' || d.out === 'dented' || d.out === 'cracked') { const bounce = Math.max(0, Math.sin(Math.min(Math.PI, tau * 14)) * 0.004 * Math.exp(-tau * 3)), sq = tau < 0.03 ? 0.88 : 1;
+    if (d.out === 'cracked') { const r = 0.03 * Math.min(1, Math.sqrt(tau / 3)); g.fillStyle = 'rgba(236,238,226,.5)'; blob(g, P, 0.004, -0.006, r, d.wob, 0.5); g.fill(); }
+    const sh = P(0, 0, 0), sg = g.createRadialGradient(sh[0], sh[1], 1, sh[0], sh[1], 0.03 * sc); sg.addColorStop(0, 'rgba(20,20,20,.42)'); sg.addColorStop(1, 'rgba(20,20,20,0)'); g.fillStyle = sg; g.beginPath(); g.ellipse(sh[0], sh[1], 0.032 * sc, 0.03 * se * sc, 0, 0, 7); g.fill();
+    drawEggAt(g, P, sc, se, ce, 0, 0, bounce, sq, d.out === 'whole' ? null : d.cracks); return; }
+  // splat: the egg squashes for an instant, then the white rushes out and oozes, the yolk slides to rest, the shell's pieces hop and settle
+  if (tau < 0.02) { drawEggAt(g, P, sc, se, ce, 0, 0, 0, 1 - tau * 20, d.cracks); return; } // the instant of impact: it squashes and cracks before anything leaves it
+  const R = puddleR(d, tau), k = Math.min(1, tau / 0.2), wb2 = d.wob.map(([a, b, n]) => [a + 1, b * 0.7, n]);
+  // the white: a glossy film with a raised edge; thicker and creamier near the yolk
+  g.save(); g.shadowColor = 'rgba(0,0,0,.35)'; g.shadowBlur = 5; g.shadowOffsetY = 3; g.fillStyle = 'rgba(236,238,226,.42)'; blob(g, P, 0, 0, R, d.wob, k); g.fill(); g.restore();
+  const wg = g.createRadialGradient(...P(-0.01, 0.012, 0), 4, ...P(0, 0, 0), R * sc); wg.addColorStop(0, 'rgba(255,255,255,.35)'); wg.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = wg; blob(g, P, 0, 0, R, d.wob, k); g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.8)'; g.lineWidth = 2.5; g.save(); blob(g, P, 0, 0, R, d.wob, k); g.clip(); blob(g, P, 0.0015, -0.002, R, d.wob, k); g.stroke(); g.restore(); // light caught along the far, raised edge
+  g.fillStyle = 'rgba(250,247,228,.5)'; blob(g, P, 0.002, -0.003, Math.min(R, 0.032) * 0.95, wb2, k); g.fill();
+  // the crown: for a tenth of a second the white rises in a ring and falls back
+  if (tau < 0.12) { const u = tau / 0.12, cr = 0.012 + 0.03 * Math.sqrt(u), hz = 0.014 * Math.sin(Math.PI * Math.min(1, u * 1.3)), c0 = P(0, 0, 0), c1 = P(0, 0, hz);
+    g.strokeStyle = `rgba(250,248,232,${0.75 * (1 - u)})`; g.lineWidth = Math.max(1, 9 * (1 - u)); g.beginPath(); g.ellipse(c1[0], (c0[1] + c1[1]) / 2, cr * sc, cr * sc * se, 0, 0, 7); g.stroke();
+    g.fillStyle = `rgba(255,253,240,${0.9 * (1 - u)})`; for (let i = 0; i < 12; i++) { const a = i / 12 * 6.28 + d.wob[0][0], q = P(Math.cos(a) * cr, Math.sin(a) * cr, hz * 1.6); g.beginPath(); g.arc(q[0], q[1], 3.5 * (1 - u) + 1, 0, 7); g.fill(); } }
+  for (const p of d.drops) { const q = P(p.x, p.y, p.z); g.fillStyle = 'rgba(245,246,236,.75)'; g.beginPath(); g.ellipse(q[0], q[1], p.r * sc, p.r * sc * (p.landed ? se : 1), 0, 0, 7); g.fill();
+    if (p.landed) { g.fillStyle = 'rgba(255,255,255,.8)'; g.beginPath(); g.arc(q[0] - p.r * sc * 0.3, q[1] - p.r * sc * 0.2, 1.4, 0, 7); g.fill(); } }
+  const yx = 0.006 + d.vx * 0.02, yy = -0.004 + d.vy * 0.02;
+  if (d.yolkBurst) { const yr = 0.016 + 0.01 * (1 - Math.exp(-tau / 0.8)), sw = d.wob.map(([a, b, n]) => [a * 3, b * 0.6, n]); // a burst yolk: a slow, thick spill (fifty times the white's viscosity), with the torn sac at its middle
+    const yg = g.createRadialGradient(...P(yx - 0.004, yy + 0.004, 0), 2, ...P(yx, yy, 0), yr * sc); yg.addColorStop(0, '#ffbe3d'); yg.addColorStop(0.8, '#f09a14'); yg.addColorStop(1, '#d97f0a');
+    g.save(); g.shadowColor = 'rgba(0,0,0,.3)'; g.shadowBlur = 3; g.shadowOffsetY = 2; g.fillStyle = yg; blob(g, P, yx, yy, yr, sw, 1); g.fill(); g.restore();
+    g.strokeStyle = 'rgba(255,220,150,.8)'; g.lineWidth = 2; const sq = P(yx - 0.003, yy + 0.002, 0.002); g.beginPath(); g.ellipse(sq[0], sq[1], yr * sc * 0.45, yr * sc * 0.45 * se, 0.3, 0.3, 4.4); g.stroke();
+    g.fillStyle = 'rgba(255,255,255,.6)'; const hq = P(yx - yr * 0.45, yy + yr * 0.4, 0.001); g.beginPath(); g.ellipse(hq[0], hq[1], 9, 3.5, -0.3, 0, 7); g.fill(); }
+  else { const jig = 1 + 0.16 * Math.exp(-tau / 0.3) * Math.sin(24 * tau), yr = 0.0175, q = P(yx, yy, 0.007 / jig);
+    const sq2 = P(yx + 0.002, yy - 0.004, 0); g.fillStyle = 'rgba(70,40,0,.35)'; g.beginPath(); g.ellipse(sq2[0], sq2[1], yr * sc * 1.05, yr * sc * se * 1.05, 0, 0, 7); g.fill();
+    const yg = g.createRadialGradient(q[0] - yr * sc * 0.35, q[1] - yr * sc * 0.45, 2, q[0], q[1], yr * sc * 1.1); yg.addColorStop(0, '#ffd56b'); yg.addColorStop(0.55, '#f6a823'); yg.addColorStop(1, '#d9790c');
+    g.fillStyle = yg; g.beginPath(); g.ellipse(q[0], q[1], yr * sc * jig, yr * sc * (se + 0.35 * ce) / jig, 0, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.85)'; g.beginPath(); g.ellipse(q[0] - yr * sc * 0.4, q[1] - yr * sc * 0.42, 9, 5, -0.5, 0, 7); g.fill(); }
+  for (const b of d.bits) { const q = P(b.x, b.y, b.z), r = b.s * sc, gq = P(b.x, b.y, 0); g.fillStyle = 'rgba(0,0,0,.28)'; g.beginPath(); g.ellipse(gq[0] + 3, gq[1] + 3, r * 0.9, r * 0.5, 0, 0, 7); g.fill();
+    g.save(); g.translate(q[0], q[1]); g.rotate(b.rot);
+    if (b.big) { // half a shell lying on its side: the curved outside, the open rim jagged where it broke, the pale membrane inside
+      const sg = g.createRadialGradient(-r * 0.3, -r * 0.5, 2, 0, 0, r * 1.1); sg.addColorStop(0, '#fffdf7'); sg.addColorStop(0.6, '#efe2c8'); sg.addColorStop(1, '#c9b38c');
+      g.fillStyle = sg; g.beginPath(); g.ellipse(0, 0, r, r * 0.78, 0, Math.PI * 0.5, Math.PI * 1.5); g.fill();
+      g.fillStyle = '#f7f3ea'; g.beginPath(); for (let i = 0; i <= 10; i++) { const a = -Math.PI / 2 + i / 10 * Math.PI, rr = (i % 2 ? 0.9 : 1); g.lineTo(Math.cos(a) * r * 0.42 * rr, Math.sin(a) * r * 0.78 * rr); } g.closePath(); g.fill();
+      g.fillStyle = 'rgba(200,190,170,.55)'; g.beginPath(); g.ellipse(r * 0.05, 0, r * 0.26, r * 0.55, 0, 0, 7); g.fill(); g.strokeStyle = 'rgba(110,90,60,.55)'; g.lineWidth = 1.2; g.beginPath(); g.ellipse(0, 0, r, r * 0.78, 0, Math.PI * 0.5, Math.PI * 1.5); g.stroke(); }
+    else { g.fillStyle = '#f3ead8'; g.strokeStyle = 'rgba(110,90,60,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-r, -r * 0.2); g.quadraticCurveTo(0, -r * 0.9, r, -r * 0.3); g.lineTo(r * 0.6, r * 0.5); g.quadraticCurveTo(-r * 0.2, r * 0.2, -r, -r * 0.2); g.fill(); g.stroke(); }
+    g.restore(); } }
+window.eggDrop = { dropNew, dropStep, dropDraw, S: () => S }; // for headless checks of single frames
+let dropLoopId = 0;
+function dropLoop() { const id = ++dropLoopId; let last = performance.now(); const tick = (now) => { if (id !== dropLoopId || S.screen !== 'drop' || !D) return; let dt = Math.min(0.05, (now - last) / 1000); last = now;
+    const tau = D.t - D.ti; if (S.slowmo && tau > -0.06 && tau < 0.5) dt *= 0.2; for (let k = 0; k < 8; k++) dropStep(D, dt / 8); dropDraw(document.getElementById('dropc'), D);
+    if (D.done) { render(); return; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
 // ---- your phone is the spoon: the motion sensor's acceleration (gravity included) is exactly the push an egg in a spoon feels.
 // egg in a bowl, device frame (x right, y up the screen): p'' = -f_xy - f_z p / L - c p'. ASSUMED: L 5 cm, rim 2.5 x 3.5 cm, damping 2.5/s.
 // two spoons. The tablespoon is the real race: its bowl is smaller than the egg, so the egg perches on the rim, holds itself centred only weakly
@@ -262,7 +361,7 @@ function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a
   if (ang === 90) [x, y] = [-y, x]; else if (ang === -90 || ang === 270) [x, y] = [y, -x]; else if (ang === 180) [x, y] = [-x, -y];
   if (H.flip == null && Math.abs(z) > 4) H.flip = z < 0 ? -1 : 1; const k = H.flip || 1; // older iPhones report these the other way round
   H.f = [0.5 * H.f[0] + 0.5 * k * x, 0.5 * H.f[1] + 0.5 * k * y, 0.5 * H.f[2] + 0.5 * k * z]; }
-async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], wl: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
+async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], wl: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
   try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') H.denied = true; } } catch (e) { H.denied = true; } // if the phone still sends motion, use it; the check below falls back to touch if it doesn't
   if (!window.DeviceMotionEvent) { H.src = 'touch'; H.note = 'No motion sensor here, so drag to tip the spoon instead.'; }
   window.removeEventListener('devicemotion', holdMotion); window.addEventListener('devicemotion', holdMotion);
@@ -316,7 +415,10 @@ function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) retu
 let holdLoopId = 0;
 function holdLoop() { let last = performance.now(); const id = ++holdLoopId; const tick = (now) => { if (id !== holdLoopId) return; if (S.screen !== 'hold') { window.removeEventListener('devicemotion', holdMotion); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (H.on && !H.end) { for (let k = 0; k < 10 && !H.end; k++) holdStep(dt / 10); if (H.end) { render(); return; } }
-    else if (H.end && (H.fall || 0) < 1) H.fall = (H.fall || 0) + dt * 1.5; holdDraw(); if (!(H.end && H.fall >= 1)) requestAnimationFrame(tick); else holdDraw(); };
+    else if (H.end && (H.fall || 0) < 1) H.fall = (H.fall || 0) + dt * 1.5;
+    if (H.end && H.fall >= 1) { if (!H.splat) { H.splat = dropNew(1.0, { vx: H.v[0] * 2, vy: H.v[1] * 2 }); H.splat.t = H.splat.ti - 0.15; } // then we see where it landed
+      for (let k = 0; k < 8; k++) dropStep(H.splat, dt / 8); dropDraw(document.getElementById('holdc'), H.splat); if (!H.splat.done) requestAnimationFrame(tick); return; }
+    holdDraw(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick); }
 function holdTouch() { const cv = document.getElementById('holdc'); if (!cv) return; let o = null;
   cv.onpointerdown = (ev) => { if (H.src !== 'touch' || !H.on) return; cv.setPointerCapture(ev.pointerId); o = [ev.clientX, ev.clientY]; };
@@ -430,7 +532,7 @@ function copy(t) { const out = document.getElementById('copied'); const done = (
   try { navigator.clipboard.writeText(t).then(done, () => show(t)); } catch (e) { show(t); }
   function show(x) { if (out) out.innerHTML = `Copy didn't work here; select this and copy it:<br><textarea style="width:100%;min-height:90px">${esc(x)}</textarea>`; } }
 
-function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'hold') { holdDraw(); holdTouch(); holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
+function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'hold') { if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
 function bind() {
   const app = document.getElementById('app');
   app.onclick = (ev) => { const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
@@ -440,6 +542,7 @@ function bind() {
     if (d.surprise) { S.surprise = d.surprise; if (runs.length) runs[runs.length - 1].surprise = d.surprise; save(); return render(); }
     if (d.dropguess) { S.dropGuess = d.dropguess.replace(' survives', ''); save(); return render(); }
     if (d.drop) { S.drop = d.drop; if (runs.length) runs[runs.length - 1].drop = S.dropGuess + ' → ' + d.drop; save(); return render(); }
+    if (d.droph) { S.dropH = +d.droph; D = null; save(); return render(); }
     if (d.eggkind) { S.eggKind = d.eggkind; save(); return render(); }
     if (d.spoonkind) { S.spoonKind = d.spoonkind; HB = SPOONS[d.spoonkind]; save(); return render(); }
     if (d.method) { S.method = d.method; save(); return render(); }
@@ -470,6 +573,9 @@ function bind() {
       case 'snew': SE = newEggs(); return render();
       case 'sbatch': S.batch = simBatch(1000); return render();
       case 'fitgo': return go('fit');
+      case 'drop': D = null; return go('drop');
+      case 'slowmo': S.slowmo = !S.slowmo; save(); return render();
+      case 'dropgo': try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} D = dropNew(S.dropH || 1); D.t = 0.0001; render(); return;
       case 'spoon': spoonNew(); return go('spoon');
       case 'hold': H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion' }; return go('hold');
       case 'holdgo': holdStart(); return;
