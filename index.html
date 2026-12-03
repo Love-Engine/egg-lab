@@ -47,7 +47,9 @@ svg.stand{width:100%;height:auto;display:block;margin:6px 0}
 @keyframes pop{0%{transform:scale(.2) translateY(40px);opacity:0}70%{transform:scale(1.08)}100%{transform:none;opacity:1}}.pop g{animation:pop .55s cubic-bezier(.3,1.4,.5,1) both;transform-origin:center 140px;transform-box:fill-box}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 .book{animation:drop .35s ease-out}@keyframes drop{from{transform:translateY(-14px);opacity:0}}
-</style></head>
+</style><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">import { createEggDrop } from './drop3d.js'; window.createEggDrop = createEggDrop; window.dispatchEvent(new Event('egg3d'));</script>
+</head>
 <body><main id="app"><h1>Egg Lab</h1><p class="soft">Loading…</p></main>
 <script>
 {
@@ -173,7 +175,7 @@ const V = {
     <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). ${S.eggKind === 'boiled' ? 'A boiled egg is set solid, so all of it turns as it rolls, and that makes it slower to roll away.' : 'A raw egg is liquid inside, and the liquid takes about 5 seconds to start turning with the shell, so on a rocking spoon only the shell rolls: a raw egg gets away from you more readily than a boiled one.'} Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
   drop() { const hs = [[0.02, '2 cm'], [0.05, '5 cm'], [0.3, '30 cm'], [1.0, '1 m'], [1.5, '1.5 m']];
     return `${top('sim', 'Drop an egg')}<h1>${D && D.done ? D.verdict : 'Drop an egg'}</h1>
-    <canvas id="dropc" width="600" height="600"></canvas>
+    ${use3D() ? '<div id="drop3d" style="width:100%;aspect-ratio:1;margin:6px 0"></div>' : '<canvas id="dropc" width="600" height="600"></canvas>'}
     <p class="small soft">How high</p><div class="seg">${hs.map(([v, t]) => `<button aria-pressed="${(S.dropH || 1) === v}" data-droph="${v}">${t}</button>`).join('')}</div>
     <div class="seg" style="margin-top:8px">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}<button aria-pressed="${!!S.slowmo}" data-act="slowmo">Slow motion</button></div>
     <button class="btn" data-act="dropgo" style="background:var(--yolk);color:#15191e">Drop it</button>
@@ -263,7 +265,7 @@ function dropNew(h, opts = {}) { const R = rnd(Date.now() & 0xffffff), boiled = 
   // crumpled piece and oozes out of the broken end instead of splitting in halves. ASSUMED: end-first about half of drops, and the higher the drop the less often the membrane holds.
   const endFirst = R() < 0.5, holds = R() < (h < 0.3 ? 0.85 : h < 1.0 ? 0.6 : 0.45);
   if (out === 'splat' && endFirst && holds) out = 'smash';
-  const yolkBurst = (out === 'splat' && 0.017 * 9.81 * h * jitter > 0.05) || (out === 'smash' && R() < 0.3 && 0.017 * 9.81 * h * jitter > 0.05), yolkOut = out === 'smash' ? R() < 0.45 : true, side = R() < 0.5 ? -1 : 1, v = Math.sqrt(2 * 9.81 * h), d = { h, t: 0, ti: Math.sqrt(2 * h / 9.81), out, yolkBurst, yolkOut, side, v, R, x0: opts.x || 0, y0: opts.y || 0, vx: opts.vx || 0, vy: opts.vy || 0, done: false, sounded: false };
+  const yolkBurst = (out === 'splat' && 0.017 * 9.81 * h * jitter > 0.05) || (out === 'smash' && R() < 0.3 && 0.017 * 9.81 * h * jitter > 0.05), yolkOut = out === 'smash' ? R() < 0.45 : true, side = R() < 0.5 ? -1 : 1, v = Math.sqrt(2 * 9.81 * h), d = { h, t: 0, ti: Math.sqrt(2 * h / 9.81), out, yolkBurst, yolkOut, side, endFirst, v, R, x0: opts.x || 0, y0: opts.y || 0, vx: opts.vx || 0, vy: opts.vy || 0, done: false, sounded: false };
   d.wob = Array.from({ length: 4 }, (_, i) => [R() * 6.28, i < 2 ? 0.05 + R() * 0.05 : 0.015 + R() * 0.02, i < 2 ? 2 + i : 5 + Math.floor(R() * 4)]); // the puddle's edge: a few slow waves
   // the shell: two big pieces (the halves, broken at the waist) that tip out to either side, and a few small slivers
   const a0 = R() * 6.28; d.bits = (out !== 'splat' && out !== 'smash') ? [] : [0, 1].map((k) => { const a = a0 + k * Math.PI + (R() - 0.5) * 0.6, sp = 0.3 + R() * 0.15;
@@ -372,6 +374,14 @@ function drawSmash(g, P, sc, se, ce, d, tau) { const sd = d.side, ex = -sd * 0.0
   g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(e[0] - sd * rx * 0.3, e[1] - ry * 0.55, rx * 0.2, ry * 0.1, 0, 0, 7); g.fill();
   for (const b of d.bits) { const q = P(b.x + endX, b.y, b.z), r = b.s * sc; g.save(); g.translate(q[0], q[1]); g.rotate(b.rot); g.fillStyle = '#f3ead8'; g.strokeStyle = 'rgba(110,90,60,.6)'; g.lineWidth = 1; g.beginPath(); g.moveTo(-r, -r * 0.2); g.quadraticCurveTo(0, -r * 0.9, r, -r * 0.3); g.lineTo(r * 0.6, r * 0.5); g.quadraticCurveTo(-r * 0.2, r * 0.2, -r, -r * 0.2); g.fill(); g.stroke(); g.restore(); } }
 window.eggDrop = { dropNew, dropStep, dropDraw, S: () => S }; // for headless checks of single frames
+// the 3D drop, when the phone can draw it (otherwise the drawing above)
+let E3 = null, E3failed = false; const use3D = () => !!window.createEggDrop && !E3failed;
+window.addEventListener('egg3d', () => { if (S.screen === 'drop') render(); });
+function e3Mount() { const el = document.getElementById('drop3d'); if (!el) return false; try { if (!E3) E3 = window.createEggDrop(el); else el.appendChild(E3.canvas); E3.resize(); return true; } catch (e) { E3failed = true; render(); return false; } }
+function e3Loop() { const id = ++dropLoopId; let last = performance.now(), hit = false; const tick = (now) => { if (id !== dropLoopId || S.screen !== 'drop' || !E3) return; let dt = Math.min(0.05, (now - last) / 1000); last = now; const st = E3.state();
+    const tau = st.t - st.d.ti; if (S.slowmo && tau > -0.06 && tau < 0.5) dt *= 0.2; E3.step(dt); E3.frame();
+    if (!hit && st.impacted) { hit = true; const o = st.d.out; if (o !== 'whole') sound('crack'); if (o === 'splat') setTimeout(() => sound('splat'), 25); if (o === 'smash') { setTimeout(() => sound('crack'), 18); setTimeout(() => sound('crack'), 40); setTimeout(() => sound('splat'), 90); } try { navigator.vibrate && navigator.vibrate(o === 'splat' || o === 'smash' ? [30, 20, 90] : [20]); } catch (e) {} }
+    if (st.done) { D.done = true; render(); return; } requestAnimationFrame(tick); }; requestAnimationFrame(tick); }
 let dropLoopId = 0;
 function dropLoop() { const id = ++dropLoopId; let last = performance.now(); const tick = (now) => { if (id !== dropLoopId || S.screen !== 'drop' || !D) return; let dt = Math.min(0.05, (now - last) / 1000); last = now;
     const tau = D.t - D.ti; if (S.slowmo && tau > -0.06 && tau < 0.5) dt *= 0.2; for (let k = 0; k < 8; k++) dropStep(D, dt / 8); dropDraw(document.getElementById('dropc'), D);
@@ -566,7 +576,7 @@ function copy(t) { const out = document.getElementById('copied'); const done = (
   try { navigator.clipboard.writeText(t).then(done, () => show(t)); } catch (e) { show(t); }
   function show(x) { if (out) out.innerHTML = `Copy didn't work here; select this and copy it:<br><textarea style="width:100%;min-height:90px">${esc(x)}</textarea>`; } }
 
-function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'hold') { if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
+function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (use3D() && e3Mount()) { if (D && !D.done && D.t > 0) { if (!D.e3) { D.e3 = true; E3.start(D); } e3Loop(); } else { if (!D) { E3.start(dropNew(S.dropH || 1)); } E3.frame(); } } else if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'hold') { if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
 function bind() {
   const app = document.getElementById('app');
   app.onclick = (ev) => { const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
