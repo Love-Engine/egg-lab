@@ -221,7 +221,7 @@ const V = {
     ${taps.length ? `<h2>This egg's taps</h2><table><tr><th>#</th><th>speed (m/s)</th><th>sharpest stop</th><th>cracked</th></tr>${taps.map((t, i) => `<tr><td>${i + 1}</td><td>${t.v.toFixed(2)}</td><td>${(t.a / 9.81).toFixed(1)} g</td><td>${t.cracked == null ? '…' : t.cracked ? 'yes' : 'no'}</td></tr>`).join('')}</table>` : ''}
     ${C.cracked ? crackCompare(real) : ''}
     ${mine.length ? `<button class="btn alt" data-act="crackcopy">Copy my data (CSV)</button><p class="soft small" id="copied"></p>` : ''}
-    <div class="note small"><b>The physics, small:</b> your phone reads its motion about 60 times a second. A knock lasts a few thousandths of a second, so the phone can't see how hard the egg was hit; it measures how fast you were moving just before, which is what decides a crack for a given rim. The simulated eggs crack at about ${CR.median} m/s, varying egg to egg (an assumption until real taps pin it down). Nothing is recorded but the numbers in the table, and they stay on your phone until you copy them.</div>`; },
+    <div class="note small"><b>The physics, small:</b> your phone reads its motion about 60 times a second. A knock lasts a few thousandths of a second, so the phone can't see how hard the egg was hit; it measures how fast you were moving just before, which is what decides a crack for a given rim. The simulated eggs crack at about ${CR.median} m/s, varying egg to egg (an assumption until real taps pin it down). It never uses the microphone. Nothing is recorded but the numbers in the table, and they stay on your phone until you copy them.</div>`; },
   history() { return `${top('choose', 'This phone')}<h1>Runs on this phone</h1>${runs.length ? table(runs) : '<p class="soft">None yet.</p>'}
     ${runs.length ? `<button class="btn alt" data-act="copyall">Copy them all</button><p class="soft small" id="copied"></p><button class="btn alt" data-act="wipe">Clear this phone's runs</button>` : ''}`; },
 
@@ -313,13 +313,14 @@ function crackSample(a, dt) { const am = Math.hypot(...a), prev = C.prevA || 0; 
   C.v = C.v.map((v, k) => (v + a[k] * dt) * 0.997); const sp = Math.hypot(...C.v); C.hist.push(sp); if (C.hist.length > 40) C.hist.shift();
   const e = document.getElementById('c-v'); if (e) e.textContent = sp.toFixed(2); }
 function crackTap(v, a) { const tap = { v, a: Math.min(a, 160), t: Date.now(), cracked: null }; C.taps.push(tap); C.anim = performance.now(); C.lastV = v;
-  if (S.crackMode === 'real') { C.ask = tap; sound('crack'); try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} return render(); }
+  if (S.crackMode === 'real') { C.ask = tap; tick(); /* a soft 'knock noticed', never a crack sound: only the person knows if the real egg cracked */ try { navigator.vibrate && navigator.vibrate(15); } catch (e) {} return render(); }
   const hit = v >= C.strength * (C.damaged ? 0.6 : 1); if (hit && !C.damaged && v < C.strength * 1.25) { C.damaged = true; tap.cracked = true; } // a light crack first; a harder knock opens it
   else if (hit) { tap.cracked = true; C.damaged = true; }
   else tap.cracked = false;
   if (tap.cracked) { C.cracks = (C.cracks || 0) + 1; sound('crack'); try { navigator.vibrate && navigator.vibrate([20, 30, 40]); } catch (e) {} if (!C.cracked) { C.cracked = true; C.crackV = v; crackSave(false); } }
   else { try { navigator.vibrate && navigator.vibrate(10); } catch (e) {} }
   render(); }
+function tick() { try { if (!AC) return; const now = AC.currentTime, o = AC.createOscillator(), g = AC.createGain(); o.frequency.value = 880; g.gain.setValueAtTime(0.0001, now); g.gain.exponentialRampToValueAtTime(0.12, now + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, now + 0.06); o.connect(g); g.connect(AC.destination); o.start(now); o.stop(now + 0.07); } catch (e) {} }
 function crackSave(real) { const r = { real, when: new Date().toISOString(), taps: C.taps.map((t) => ({ v: +t.v.toFixed(3), g: +(t.a / 9.81).toFixed(2), cracked: !!t.cracked })), crackV: C.crackV };
   if (real) { S.crackRuns = (S.crackRuns || []).concat([r]); save(); } }
 function speedHist(vals, mark, mine = []) { const B = 30, w = 0.05, bins = Array(B).fill(0); vals.forEach((v) => bins[Math.min(B - 1, Math.floor(v / w))]++); const top = Math.max(...bins), X = (v) => 20 + v / (B * w) * 560;
