@@ -171,7 +171,7 @@ const V = {
     ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${Object.entries(SPOONS).map(([k, v]) => `<button aria-pressed="${(S.spoonKind || 'tbsp') === k}" data-spoonkind="${k}">${v.name}${k === 'tbsp' ? ' (the real race)' : ' (easy)'}</button>`).join('')}</div>`}
     ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}</div>`}
     <div id="hprompt" class="mid" style="min-height:36px;text-align:center">${H.on && !H.end ? esc(H.prompt) : ''}</div>
-    <canvas id="holdc" width="600" height="720"></canvas>
+    <div id="holdwrap"><canvas id="holdc" width="600" height="720"></canvas></div>
     <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
     ${H.on && !H.end ? '' : `<button class="btn" data-act="holdgo" style="background:var(--e)">${H.end ? 'Again' : 'Start'}</button>`}
     <div class="note small"><b>The physics, small:</b> ${(S.spoonKind || 'tbsp') === 'tbsp' ? 'a tablespoon is smaller than an egg, so the egg perches on its rim and rolls off after about 1.5 cm, a tip of roughly 15 degrees' : 'the egg sits inside a big serving spoon and goes over the rim 2.5 cm out sideways or 3.5 cm along the spoon'} (assumed). ${S.eggKind === 'boiled' ? 'A boiled egg is set solid, so all of it turns as it rolls, and that makes it slower to roll away.' : 'A raw egg is liquid inside, and the liquid takes about 5 seconds to start turning with the shell, so on a rocking spoon only the shell rolls: a raw egg gets away from you more readily than a boiled one.'} Your phone's motion sensor gives the push the egg would feel; nothing else is faked. It needs a phone held in the hand; on a computer, drag to tip it.</div>`; },
@@ -181,7 +181,7 @@ const V = {
     <p class="small soft">How high</p><div class="seg">${hs.map(([v, t]) => `<button aria-pressed="${(S.dropH || 1) === v}" data-droph="${v}">${t}</button>`).join('')}</div>
     <div class="seg" style="margin-top:8px">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}<button aria-pressed="${!!S.slowmo}" data-act="slowmo">Slow motion</button></div>
     <button class="btn" data-act="dropgo" style="background:var(--yolk);color:#15191e">Drop it</button>
-    <div class="note small"><b>The physics, small</b>, from the efficiency engine's egg: the shell cracks on a hard floor from a few centimetres; it comes apart once the blow can also tear the membrane under it (about 6 cm); the yolk's sac bursts past about 30 cm; the spilled white spreads fast, then oozes, to a film about 3 mm thick. The engine marks the 6 cm and 30 cm figures as choices, not measurements, and a real drop is how they get checked.</div>`; },
+    <div class="note small"><b>The physics, small</b>, from the efficiency engine's egg: the shell cracks on a hard floor from a few centimetres. The membrane under it usually holds the broken egg together, so it crumples and oozes; only a hard blow tears it apart (your squeeze tests showed every broken egg staying in one or two pieces). the yolk's sac bursts past about 30 cm; the spilled white spreads fast, then oozes, to a film about 3 mm thick. The engine marks the 6 cm and 30 cm figures as choices, not measurements, and a real drop is how they get checked.</div>`; },
   life() { const L = S.life;
     if (!L) return `${top('choose', 'An egg of your own')}<h1>An egg of your own</h1>
       <p>You'll get one egg, grown from a seed that nobody will see again. Keep it warm, turn it, and shine a light through it to watch it grow. In 21 days it hatches, and the chick is yours.</p>
@@ -322,7 +322,9 @@ function lifeDraw(t) { const cv = document.getElementById('lifec'); if (!cv || !
     g.restore(); eggPath(g, cx, cy, sc, A, Math.PI); g.strokeStyle = 'rgba(255,220,160,.6)'; g.lineWidth = 2; g.stroke(); return; }
   // the egg in the incubator
   const bg = g.createLinearGradient(0, 0, 0, 600); bg.addColorStop(0, '#f2eee6'); bg.addColorStop(1, '#ddd4c4'); g.fillStyle = bg; g.fillRect(0, 0, 600, 600);
-  g.fillStyle = '#cbbfa9'; g.beginPath(); g.ellipse(cx, 500, 230, 50, 0, 0, 7); g.fill(); g.fillStyle = '#b9ab92'; g.beginPath(); g.ellipse(cx, 492, 190, 34, 0, 0, 7); g.fill();
+  g.fillStyle = '#cbbfa9'; g.beginPath(); g.ellipse(cx, 500, 230, 50, 0, 0, 7); g.fill();
+  const hum = L.lockdown ? 65 : 50; g.fillStyle = '#1f2a24'; g.beginPath(); g.roundRect(380, 28, 196, 64, 12); g.fill(); g.fillStyle = '#9df2b8'; g.font = '600 26px ui-monospace, monospace'; g.textAlign = 'left';
+  g.fillText('37.5 °C', 396, 58); g.font = '500 18px ui-monospace, monospace'; g.fillText(`humidity ${hum}%`, 396, 82); // the incubator's own display: warmth, and the moisture raised for lockdown g.fillStyle = '#b9ab92'; g.beginPath(); g.ellipse(cx, 492, 190, 34, 0, 0, 7); g.fill();
   const tr = S.turnAnim ? Math.min(1, (performance.now() - S.turnAnim) / 700) : 1, side = (L.side || 0) + (tr < 1 ? tr : 0), rock = day >= 20.5 ? Math.sin(t * 9) * 0.05 * (Math.sin(t * 0.7) > 0.3 ? 1 : 0) : 0;
   g.fillStyle = 'rgba(0,0,0,.18)'; g.beginPath(); g.ellipse(cx + 10, 470, 150, 24, 0, 0, 7); g.fill();
   g.save(); g.translate(cx, 300); g.rotate(Math.PI / 2 + rock); eggPath(g, 0, 0, sc, A); g.clip();
@@ -332,18 +334,31 @@ function lifeDraw(t) { const cv = document.getElementById('lifec'); if (!cv || !
   if (day >= 20.5) { g.fillStyle = '#2a1a10'; g.beginPath(); g.moveTo(-150, -10); g.lineTo(-138, -22); g.lineTo(-130, -8); g.lineTo(-140, 4); g.closePath(); g.fill(); }
   g.restore(); }
 // the chick: round and fluffy, coloured by its breed, with a little life to it
-function drawChick(g, x, y, s, A, t, opts = {}) { const [base, belly, pat] = A.breed.chick, bob = Math.sin(t * 3) * 2 * s, blink = (t % 3.7) < 0.12, wet = opts.wet || 0, hop = opts.hop || 0;
-  g.save(); g.translate(x, y - bob - hop); g.scale(s, s);
-  g.fillStyle = 'rgba(0,0,0,.15)'; g.beginPath(); g.ellipse(0, 78 + bob / s + hop / s, 60, 10, 0, 0, 7); g.fill();
-  g.strokeStyle = '#e8902a'; g.lineWidth = 5; g.lineCap = 'round'; for (const fx of [-18, 16]) { g.beginPath(); g.moveTo(fx, 52); g.lineTo(fx, 76); g.moveTo(fx - 10, 78); g.lineTo(fx + 10, 78); g.moveTo(fx, 76); g.lineTo(fx + 2, 80); g.stroke(); }
-  const fluff = (r0, n) => { const r = r0 * (1 - 0.14 * wet); g.beginPath(); for (let i = 0; i <= n; i++) { const a = i / n * 6.283, rr = r * (1 + (1 - wet) * 0.06 * Math.sin(a * 9 + t) + wet * 0.03 * Math.sin(a * 5)); g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * 0.9); } g.closePath(); };
-  if (wet) g.filter = `brightness(${1 - 0.25 * wet}) saturate(${1 - 0.3 * wet})`; g.fillStyle = base; g.save(); g.translate(0, 18); fluff(58, 60); g.fill(); g.restore();
-  g.fillStyle = belly; g.save(); g.translate(4, 34); fluff(36, 40); g.fill(); g.restore();
-  if (pat === 'chipmunk') { g.fillStyle = 'rgba(60,35,20,.55)'; for (const dx of [-14, 0, 14]) { g.beginPath(); g.ellipse(dx, -10, 5, 30, 0, 0, 7); g.fill(); } }
-  g.fillStyle = base; g.save(); g.translate(22, -30); fluff(38, 50); g.fill(); if (pat === 'chipmunk') { g.fillStyle = 'rgba(60,35,20,.55)'; g.beginPath(); g.ellipse(-4, -18, 6, 18, 0.3, 0, 7); g.fill(); } g.restore();
-  g.fillStyle = 'rgba(0,0,0,.08)'; g.beginPath(); g.ellipse(-30, 20, 22, 30, 0.4, 0, 7); g.fill(); // the wing
-  g.fillStyle = '#1a1410'; if (blink) g.fillRect(32, -38, 14, 3); else { g.beginPath(); g.arc(38, -36, 7, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(40, -39, 2.4, 0, 7); g.fill(); }
-  g.fillStyle = '#f0a030'; g.beginPath(); g.moveTo(56, -28); g.lineTo(74, -22); g.lineTo(56, -16); g.closePath(); g.fill();
+function drawChick(g, x, y, s, A, t, opts = {}) { const [base, belly, pat] = A.breed.chick, wet = opts.wet || 0, hop = opts.hop || 0, tp = A.temper;
+  // a little life, by temperament: curious ones tilt their heads, sleepy ones nod off, bold ones strut, chatty ones peep, all of them peck now and then
+  const slow = tp === 'sleepy' ? 0.5 : 1, bob = Math.sin(t * 3 * slow) * 2, peckPh = (t * 0.35 + A.len) % 1, peck = peckPh < 0.12 ? Math.sin(peckPh / 0.12 * Math.PI) : 0;
+  const tilt = tp === 'curious' ? Math.sin(t * 0.9) * 0.25 : tp === 'shy' ? -0.12 : 0, sleepy = tp === 'sleepy' && (t % 9) > 6, blink = sleepy || (t % 3.7) < 0.12, stride = tp === 'bold' ? Math.sin(t * 1.4) * 30 : 0;
+  g.save(); g.translate(x + stride * s, y - (bob + hop) * s); g.scale(s, s); if (tp === 'bold' && Math.cos(t * 1.4) < 0) g.scale(-1, 1);
+  g.fillStyle = 'rgba(0,0,0,.14)'; g.beginPath(); g.ellipse(0, 80 + bob + hop, 62, 10, 0, 0, 7); g.fill();
+  g.strokeStyle = '#e0892a'; g.lineWidth = 5; g.lineCap = 'round'; g.lineJoin = 'round'; for (const fx of [-16, 14]) { g.beginPath(); g.moveTo(fx, 54); g.lineTo(fx, 77); g.moveTo(fx - 9, 80); g.lineTo(fx, 77); g.lineTo(fx + 11, 80); g.moveTo(fx, 77); g.lineTo(fx + 2, 81); g.stroke(); }
+  const fluff = (r0, n, ry = 0.9) => { const r = r0 * (1 - 0.14 * wet); g.beginPath(); for (let i = 0; i <= n; i++) { const a = i / n * 6.283, rr = r * (1 + (1 - wet) * 0.05 * Math.sin(a * 11 + t * 0.7) + 0.025 * Math.sin(a * 23)); g.lineTo(Math.cos(a) * rr, Math.sin(a) * rr * ry); } g.closePath(); };
+  if (wet) g.filter = `brightness(${1 - 0.22 * wet}) saturate(${1 - 0.3 * wet})`;
+  g.save(); g.translate(-52, 6); g.rotate(-0.5); g.fillStyle = base; fluff(16, 20, 0.7); g.fill(); g.restore(); // a tuft of a tail
+  g.save(); g.translate(0, 18); g.fillStyle = base; fluff(58, 64); g.fill(); // the body
+  const sh = g.createRadialGradient(-10, -20, 5, 0, 0, 62); sh.addColorStop(0, 'rgba(255,255,255,.22)'); sh.addColorStop(0.7, 'rgba(255,255,255,0)'); sh.addColorStop(1, 'rgba(0,0,0,.12)'); g.fillStyle = sh; fluff(58, 64); g.fill();
+  g.fillStyle = belly; g.save(); g.translate(14, 16); fluff(34, 40, 0.95); g.fill(); g.restore();
+  if (pat === 'chipmunk') { g.fillStyle = 'rgba(70,42,22,.5)'; for (const dx of [-22, -6, 10]) { g.beginPath(); g.ellipse(dx, -22, 6, 26, 0.15, 0, 7); g.fill(); } }
+  g.fillStyle = 'rgba(0,0,0,.09)'; g.save(); g.translate(-12, 8); g.rotate(0.35); fluff(24, 28, 1.3); g.fill(); g.restore(); // the wing, tucked against the body
+  g.restore();
+  g.save(); g.translate(26, -24 + peck * 26); g.rotate(tilt + peck * 0.6); // the head
+  g.fillStyle = base; fluff(36, 48); g.fill(); const hs = g.createRadialGradient(-8, -14, 4, 0, 0, 38); hs.addColorStop(0, 'rgba(255,255,255,.25)'); hs.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = hs; fluff(36, 48); g.fill();
+  if (pat === 'chipmunk') { g.fillStyle = 'rgba(70,42,22,.5)'; g.beginPath(); g.ellipse(-2, -20, 7, 15, 0.2, 0, 7); g.fill(); g.beginPath(); g.ellipse(14, -6, 9, 3, 0.1, 0, 7); g.fill(); }
+  g.fillStyle = 'rgba(255,140,120,.22)'; g.beginPath(); g.ellipse(18, 8, 8, 5, 0, 0, 7); g.fill(); // a hint of a cheek
+  g.fillStyle = '#1a1410'; if (blink) { g.fillRect(9, -9, 14, 3); } else { g.beginPath(); g.arc(16, -8, 6.5, 0, 7); g.fill(); g.fillStyle = '#fff'; g.beginPath(); g.arc(18.5, -10.5, 2.3, 0, 7); g.fill(); }
+  g.fillStyle = '#f2a33a'; g.beginPath(); g.moveTo(32, -3); g.quadraticCurveTo(46, 1, 49, 4); g.quadraticCurveTo(44, 7, 32, 8); g.closePath(); g.fill(); g.strokeStyle = 'rgba(150,80,20,.5)'; g.lineWidth = 1; g.beginPath(); g.moveTo(33, 3); g.lineTo(46, 4); g.stroke();
+  g.restore();
+  if (tp === 'chatty' && (t % 5) < 0.8) { g.fillStyle = 'rgba(40,40,40,.75)'; g.font = '600 20px Figtree, sans-serif'; g.fillText('peep!', 50, -70); }
+  if (sleepy) { g.fillStyle = 'rgba(40,40,60,.55)'; g.font = '600 22px Figtree, sans-serif'; g.fillText('z', 50, -64 - ((t % 3) * 8)); }
   g.restore(); }
 function chickScene(g, t, L, A) { const bg = g.createLinearGradient(0, 0, 0, 600); bg.addColorStop(0, '#fdf6e6'); bg.addColorStop(1, '#efe0c0'); g.fillStyle = bg; g.fillRect(0, 0, 600, 600);
   g.fillStyle = '#e2cf9f'; for (let i = 0; i < 70; i++) { const R = rnd(i + 5); g.fillRect(R() * 600, 470 + R() * 130, 14 + R() * 20, 2); } // straw
@@ -369,10 +384,11 @@ let D = null, AC = null;
 function rnd(seed) { return () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function dropNew(h, opts = {}) { const R = rnd(Date.now() & 0xffffff), boiled = S.eggKind === 'boiled', jitter = 0.8 + 0.4 * R();
   let out = boiled ? (h * jitter > 0.03 ? 'dented' : 'whole') : h * jitter < 0.03 ? 'whole' : h * jitter < 0.06 ? 'cracked' : 'splat';
-  // landing end-first crushes that end; if the membrane under the shell holds (it tears along the crack only with enough energy), the egg stays in one
-  // crumpled piece and oozes out of the broken end instead of splitting in halves. ASSUMED: end-first about half of drops, and the higher the drop the less often the membrane holds.
-  const endFirst = R() < 0.5, holds = R() < (h < 0.3 ? 0.85 : h < 1.0 ? 0.6 : 0.45);
-  if (out === 'splat' && endFirst && holds) out = 'smash';
+  // the membrane under the shell usually holds a broken egg together: in the owner's squeeze tests (2026-12-01, three raw eggs on a kitchen scale) every
+  // failed egg stayed one crumpled body, or two big pieces, and oozed; nothing flew apart. Side squeezes failed at about 14 N, end-on at about 44 N, when
+  // the yolk burst too. A drop is harsher than a squeeze, so the higher the drop the more often the membrane tears as well. ASSUMED: those odds.
+  const endFirst = R() < 0.5, holds = R() < (h < 0.3 ? 0.92 : h < 1.0 ? 0.75 : 0.5);
+  if (out === 'splat' && holds) out = 'smash';
   const yolkBurst = (out === 'splat' && 0.017 * 9.81 * h * jitter > 0.05) || (out === 'smash' && R() < 0.3 && 0.017 * 9.81 * h * jitter > 0.05), yolkOut = out === 'smash' ? R() < 0.45 : true, side = R() < 0.5 ? -1 : 1, v = Math.sqrt(2 * 9.81 * h), d = { h, t: 0, ti: Math.sqrt(2 * h / 9.81), out, yolkBurst, yolkOut, side, endFirst, v, R, x0: opts.x || 0, y0: opts.y || 0, vx: opts.vx || 0, vy: opts.vy || 0, done: false, sounded: false };
   d.wob = Array.from({ length: 4 }, (_, i) => [R() * 6.28, i < 2 ? 0.05 + R() * 0.05 : 0.015 + R() * 0.02, i < 2 ? 2 + i : 5 + Math.floor(R() * 4)]); // the puddle's edge: a few slow waves
   // the shell: two big pieces (the halves, broken at the waist) that tip out to either side, and a few small slivers
@@ -564,11 +580,15 @@ function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) retu
   g.lineWidth = 1.5; g.strokeStyle = 'rgba(120,100,70,.5)'; g.stroke(); g.restore(); g.globalAlpha = 1;
   if (H.end && (H.fall || 0) >= 1) { g.fillStyle = dark ? '#eef1f4' : '#15191e'; g.font = '700 44px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText('crack.', cx, 70); }
   const t = document.getElementById('h-t'); if (t) t.textContent = H.t.toFixed(1); }
+function holdMount3D() { const w = document.getElementById('holdwrap'); if (!w) return false; try { w.innerHTML = '<div id="hold3d" style="width:100%;max-width:420px;aspect-ratio:600/720;margin:6px auto"></div>'; const el = w.firstChild;
+    if (!E3) E3 = window.createEggDrop(el); else el.appendChild(E3.canvas); E3.resize(); return true; } catch (e) { E3failed = true; return false; } }
 let holdLoopId = 0;
 function holdLoop() { let last = performance.now(); const id = ++holdLoopId; const tick = (now) => { if (id !== holdLoopId) return; if (S.screen !== 'hold') { window.removeEventListener('devicemotion', holdMotion); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now;
     if (H.on && !H.end) { for (let k = 0; k < 10 && !H.end; k++) holdStep(dt / 10); if (H.end) { render(); return; } }
     else if (H.end && (H.fall || 0) < 1) H.fall = (H.fall || 0) + dt * 1.5;
-    if (H.end && H.fall >= 1) { if (!H.splat) { H.splat = dropNew(1.0, { vx: H.v[0] * 2, vy: H.v[1] * 2 }); H.splat.t = H.splat.ti - 0.15; } // then we see where it landed
+    if (H.end && H.fall >= 1 && !H.splat && use3D()) { H.splat = dropNew(1.0, { vx: H.v[0] * 2, vy: H.v[1] * 2 }); H.splat3d = true; if (holdMount3D()) { E3.start(H.splat); H.splat.e3 = true; } else H.splat3d = false; } // then we see where it landed, in 3D when the phone can
+    if (H.end && H.fall >= 1 && H.splat3d) { E3.step(dt); E3.frame(); const st = E3.state(); if (!H.hit3 && st.impacted) { H.hit3 = true; sound('crack'); setTimeout(() => sound('splat'), 40); } if (!st.done) requestAnimationFrame(tick); return; }
+    if (H.end && H.fall >= 1) { if (!H.splat) { H.splat = dropNew(1.0, { vx: H.v[0] * 2, vy: H.v[1] * 2 }); H.splat.t = H.splat.ti - 0.15; }
       for (let k = 0; k < 8; k++) dropStep(H.splat, dt / 8); dropDraw(document.getElementById('holdc'), H.splat); if (!H.splat.done) requestAnimationFrame(tick); return; }
     holdDraw(); requestAnimationFrame(tick); };
   requestAnimationFrame(tick); }
@@ -684,7 +704,7 @@ function copy(t) { const out = document.getElementById('copied'); const done = (
   try { navigator.clipboard.writeText(t).then(done, () => show(t)); } catch (e) { show(t); }
   function show(x) { if (out) out.innerHTML = `Copy didn't work here; select this and copy it:<br><textarea style="width:100%;min-height:90px">${esc(x)}</textarea>`; } }
 
-function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (use3D() && e3Mount()) { if (D && !D.done && D.t > 0) { if (!D.e3) { D.e3 = true; E3.start(D); } e3Loop(); } else { if (!D) { E3.start(dropNew(S.dropH || 1)); } E3.frame(); } } else if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'life') { lifeLoop(); const cv = document.getElementById('lifec'); if (cv) cv.onclick = () => { if (S.life && S.life.hatched) { peep(); S.chickHop = performance.now(); } }; } if (S.screen === 'hold') { if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
+function render() { $(V[S.screen] ? V[S.screen]() : V.choose()); if (S.screen === 'fit') ftLoupe(); if (S.screen === 'drop') { if (use3D() && e3Mount()) { if (D && !D.done && D.t > 0) { if (!D.e3) { D.e3 = true; E3.start(D); } e3Loop(); } else { if (!D) { E3.start(dropNew(S.dropH || 1)); } E3.frame(); } } else if (D && !D.done && D.t > 0) dropLoop(); else dropDraw(document.getElementById('dropc'), D || dropNew(S.dropH || 1)); } if (S.screen === 'life') { lifeLoop(); const cv = document.getElementById('lifec'); if (cv) cv.onclick = () => { if (S.life && S.life.hatched) { peep(); S.chickHop = performance.now(); } }; } if (S.screen === 'hold') { if (H.splat && H.splat3d) { if (holdMount3D()) E3.frame(); } else if (H.splat) dropDraw(document.getElementById('holdc'), H.splat); else holdDraw(); holdTouch(); if (!(H.splat && H.splat.done)) holdLoop(); } if (S.screen === 'spoon') { spoonDraw(); spoonPad(); if (!G.end) spoonLoop(); else if (G.fall) spoonFallAnim(); } }
 function bind() {
   const app = document.getElementById('app');
   app.onclick = (ev) => { const b = ev.target.closest('button'); if (!b || b.disabled) return; const d = b.dataset;
