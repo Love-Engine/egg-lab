@@ -141,9 +141,27 @@ export function createEggDrop(container) {
 
   function impact() { const d = S.d, R = S.R; S.impacted = true; S.shake = d.out === 'whole' ? 0.3 : 1; egg.group.updateMatrixWorld(true);
     if (d.out === 'splat') { // the membrane tears: the shell comes apart and its pieces fly; most of the white and the yolk land at once
-      for (const p of egg.list) { const wp = p.piece.getWorldPosition(new THREE.Vector3()), wq = p.piece.getWorldQuaternion(new THREE.Quaternion()); egg.group.remove(p.piece); scene.add(p.piece); p.piece.position.copy(wp); p.piece.quaternion.copy(wq);
-        const dir = new THREE.Vector3(wp.x, 0, wp.z); if (dir.length() < 1e-4) dir.set(R() - 0.5, 0, R() - 0.5); dir.normalize(); const sp = (0.06 + R() * 0.16) * (p.near < 0.015 ? 1.5 : 1) * Math.sqrt(Math.min(2, d.h)); /* the membrane drags the pieces: they tumble near, they do not scatter */
-        p.v = dir.multiplyScalar(sp).add(new THREE.Vector3(0, 0.06 + R() * 0.2 * Math.sqrt(Math.min(2, d.h)), 0)); p.w = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(30); pieces.push(p); }
+      // Real torn eggs (the owner's pan, 2026-12-03, and her squeeze tests) don't scatter: the membrane tears along the break and stays joined at the
+      // far end, so the shell opens as two halves on a hinge. The crushed spot where it hit stays stuck to its half; only one to three small chips come loose.
+      egg.group.updateMatrixWorld(true); const axis = new THREE.Vector3(0, 1, 0), il = S.impactLocal.clone(), across = new THREE.Vector3().crossVectors(axis, il.lengthSq() > 1e-8 ? il.clone().normalize() : new THREE.Vector3(1, 0, 0));
+      if (across.lengthSq() < 1e-6) across.set(1, 0, 0); across.normalize().applyAxisAngle(il.clone().normalize(), (R() - 0.5) * 0.8); // the break runs through where it hit
+      const halves = [new THREE.Group(), new THREE.Group()], members = [[], []], chips = [];
+      for (const p of egg.list) { const small = p.size < 60; if (p.near < 0.012 && small && chips.length < 1 + Math.floor(R() * 3) && R() < 0.5) { chips.push(p); continue; } members[p.home.dot(across) >= 0 ? 0 : 1].push(p); }
+      const hingeLocal = il.clone().multiplyScalar(-1).normalize().multiplyScalar(EGG_L * 0.42); // the hinge: the far end from the blow, where the membrane held
+      for (let k = 0; k < 2; k++) { if (!members[k].length) continue; const H = halves[k], c = new THREE.Vector3(); members[k].forEach((p) => c.add(p.home)); c.multiplyScalar(1 / members[k].length);
+        H.position.copy(egg.group.localToWorld(c.clone())); H.quaternion.copy(egg.group.getWorldQuaternion(new THREE.Quaternion())); scene.add(H);
+        const verts = [], samp = []; let rad = 0;
+        for (const p of members[k]) { const off = p.piece.position.clone().sub(c); egg.group.remove(p.piece); H.add(p.piece); p.piece.position.copy(off);
+          p.piece.updateMatrix(); for (let q = 0; q < p.verts.length; q += 3) { const v = new THREE.Vector3(p.verts[q], p.verts[q + 1], p.verts[q + 2]).applyMatrix4(p.piece.matrix); verts.push(v.x, v.y, v.z); rad = Math.max(rad, v.length()); }
+          for (const q of p.samp) samp.push(q.clone().applyMatrix4(p.piece.matrix)); }
+        const out = c.clone().sub(il).normalize(), wOut = egg.group.localToWorld(c.clone().add(out.multiplyScalar(0.01))).sub(H.position).setY(0).normalize(), sp = (0.04 + R() * 0.06) * Math.sqrt(Math.min(2, d.h));
+        const spine = il.clone().normalize().cross(across).normalize(), qW = egg.group.getWorldQuaternion(new THREE.Quaternion()), spineW = spine.clone().applyQuaternion(qW), arm = c.clone().sub(hingeLocal).applyQuaternion(qW), side = across.clone().applyQuaternion(qW).multiplyScalar(k ? -1 : 1);
+        const open = spineW.clone().cross(arm).dot(side) > 0 ? 1 : -1, w0 = spineW.multiplyScalar(open * (5 + R() * 4)); /* each half swings open about the hinge, like a clamshell */
+        pieces.push({ piece: H, verts, samp, rad, near: 1, size: verts.length / 9, half: k, hinge: hingeLocal.clone().sub(c), v: wOut.multiplyScalar(sp).add(new THREE.Vector3(0, 0.05 + R() * 0.08, 0)), w: w0 }); }
+      for (const p of chips) { const wp = p.piece.getWorldPosition(new THREE.Vector3()), wq = p.piece.getWorldQuaternion(new THREE.Quaternion()); egg.group.remove(p.piece); scene.add(p.piece); p.piece.position.copy(wp); p.piece.quaternion.copy(wq);
+        const dir = new THREE.Vector3(wp.x, 0, wp.z); if (dir.length() < 1e-4) dir.set(R() - 0.5, 0, R() - 0.5); dir.normalize(); const sp = (0.12 + R() * 0.25) * Math.sqrt(Math.min(2, d.h));
+        p.v = dir.multiplyScalar(sp).add(new THREE.Vector3(0, 0.08 + R() * 0.2, 0)); p.w = new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).multiplyScalar(25); pieces.push(p); }
+      S.hinge = pieces.filter((p) => p.half !== undefined).length === 2;
       scene.remove(egg.group); depositBoth(0, 0, 33e-6 * 0.62, 0.018); streaks(0, 0, 33e-6 * 0.13, R); S.srcLeft = 33e-6 * 0.25; S.outlet = new THREE.Vector3(0, 0, 0); S.srcT = 0.25;
       yolk.visible = true; scene.add(yolk); yolk.position.set(0.004, 0.012, -0.004); S.yolkFree = true; S.yv.set((R() - 0.5) * 0.15, 0, (R() - 0.5) * 0.15);
       for (let k = 0; k < 16; k++) { const a = R() * 6.28, sp = 0.4 + R() * 1.0; dropsState.push({ p: new THREE.Vector3(0, 0.006, 0), v: new THREE.Vector3(Math.cos(a) * sp, 0.4 + R() * 0.9, Math.sin(a) * sp), r: 0.0015 + R() * 0.0025, live: true }); } }
@@ -202,6 +220,9 @@ export function createEggDrop(container) {
       const ma = A.rest ? 0.2 : 1, mb = B.rest ? 0.2 : 1, tot = ma + mb; A.piece.position.addScaledVector(nrm, pen * ma / tot); B.piece.position.addScaledVector(nrm, -pen * mb / tot);
       const vn = A.v.clone().sub(B.v).dot(nrm); if (vn < 0) { const jn = -1.15 * vn / tot; A.v.addScaledVector(nrm, jn * ma); B.v.addScaledVector(nrm, -jn * mb); A.w.multiplyScalar(0.85); B.w.multiplyScalar(0.85); }
       if (pen > 0.0004) { if (A.rest) A.rest = false; if (B.rest) B.rest = false; } }
+    if (S && S.hinge) { const H = pieces.filter((p) => p.half !== undefined); const a = H[0].hinge.clone().applyMatrix4(H[0].piece.matrixWorld), b = H[1].hinge.clone().applyMatrix4(H[1].piece.matrixWorld), d = a.distanceTo(b);
+      if (d > 0.003) { const nrm = b.clone().sub(a).normalize(), pull = (d - 0.003) / 2; H[0].piece.position.addScaledVector(nrm, pull); H[1].piece.position.addScaledVector(nrm, -pull); // the membrane at the hinge holds the halves together
+        const rel = H[1].v.clone().sub(H[0].v).dot(nrm); if (rel > 0) { H[0].v.addScaledVector(nrm, rel / 2); H[1].v.addScaledVector(nrm, -rel / 2); } H[0].rest = H[1].rest = false; } }
     if (yolk.visible && yolk.parent === scene) { const c = yolk.position, R = 0.0165, sc = yolk.scale; // the yolk is far heavier than a piece of shell: the piece gives way
       const worst = new Map(); for (const e of P) { const q = e.w, u = new THREE.Vector3((q.x - c.x) / (R * sc.x), (q.y - c.y) / (R * sc.y), (q.z - c.z) / (R * sc.z)), L = u.length(), lim = 1 + RS / (R * Math.min(sc.x, sc.y, sc.z));
         if (L < lim && (!worst.has(e.i) || L < worst.get(e.i).L)) worst.set(e.i, { L, u, lim }); }
@@ -212,7 +233,7 @@ export function createEggDrop(container) {
   resize();
   function overlaps() { // for checking: shell surfaces that pass through each other, and points of shell inside the yolk
     const pts = pieces.map((p) => { p.piece.updateMatrixWorld(true); const o = []; for (let k = 0; k < p.verts.length; k += 9) o.push(new THREE.Vector3(p.verts[k], p.verts[k + 1], p.verts[k + 2]).applyMatrix4(p.piece.matrixWorld)); return o; });
-    let pairs = 0, inYolk = 0; const detail = []; for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) { let hit = false; for (const a of pts[i]) { for (const b of pts[j]) if (a.distanceTo(b) < 0.0008) { hit = true; break; } if (hit) break; } if (hit) { pairs++;
+    let pairs = 0, inYolk = 0; const detail = []; for (let i = 0; i < pts.length; i++) for (let j = i + 1; j < pts.length; j++) { if (pieces[i].half !== undefined && pieces[j].half !== undefined) continue; /* the two halves meet along their crack by design */ let hit = false; for (const a of pts[i]) { for (const b of pts[j]) if (a.distanceTo(b) < 0.0008) { hit = true; break; } if (hit) break; } if (hit) { pairs++;
       // a real crossing has surface on both sides of the other piece; a touch has the pieces' bodies apart: compare how far apart their centres are with their sizes
       detail.push({ centres_mm: +(pieces[i].piece.position.distanceTo(pieces[j].piece.position) * 1000).toFixed(1), sizes_mm: [+(pieces[i].rad * 1000).toFixed(1), +(pieces[j].rad * 1000).toFixed(1)], resting: [!!pieces[i].rest, !!pieces[j].rest] }); } }
     if (yolk.visible && yolk.parent === scene) { const c = yolk.position, R = 0.0165, sc = yolk.scale; for (const P of pts) for (const q of P) if (((q.x - c.x) / (R * sc.x)) ** 2 + ((q.y - c.y) / (R * sc.y)) ** 2 + ((q.z - c.z) / (R * sc.z)) ** 2 < 0.9) inYolk++; }
