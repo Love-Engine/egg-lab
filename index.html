@@ -264,17 +264,40 @@ function holdStep(dt) { const [fx, fy, fz] = H.f, ax = -fx - fz * H.p[0] / HB.L 
   if (r > 1 || fz < 2) { H.end = true; H.fall = 0; H.why = fz < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
     try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} if (H.t > (S.holdBest || 0)) S.holdBest = H.t; save(); }
   if (H.t > H.nextAsk) { H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
-function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, s = 4600, cx = 300, cy = 330;
-  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light'; g.fillStyle = dark ? '#1d2127' : '#eef1f4'; g.fillRect(0, 0, W, Hh);
-  const bx = (HB.ax + 0.022) * s, by = (HB.ay + 0.0285) * s; // the bowl's rim sits where the egg's edge meets it
-  g.fillStyle = '#9aa1a9'; g.beginPath(); g.moveTo(cx - 34, cy + by - 30); g.quadraticCurveTo(cx - 26, Hh, cx - 40, Hh + 10); g.lineTo(cx + 40, Hh + 10); g.quadraticCurveTo(cx + 26, Hh, cx + 34, cy + by - 30); g.fill();
-  const gr = g.createRadialGradient(cx - bx * 0.2, cy - by * 0.25, 10, cx, cy, Math.max(bx, by)); gr.addColorStop(0, '#f4f6f8'); gr.addColorStop(0.7, '#c3c9cf'); gr.addColorStop(1, '#8d949c');
-  g.fillStyle = gr; g.beginPath(); g.ellipse(cx, cy, bx, by, 0, 0, 7); g.fill(); g.lineWidth = 8; g.strokeStyle = '#7c838b'; g.stroke();
-  let ex = cx + H.p[0] * s, ey = cy - H.p[1] * s, sc = 1, al = 1; if (H.end) { const T = Math.min(1, H.fall || 0); ex += H.v[0] * s * 0.25 * T; ey -= H.v[1] * s * 0.25 * T; sc = 1 - 0.7 * T; al = 1 - T; }
-  g.globalAlpha = al * 0.25; g.fillStyle = '#000'; g.beginPath(); g.ellipse(ex - H.f[0] * 1.5 + 6, ey + H.f[1] * 1.5 + 8, 0.022 * s * sc, 0.0285 * s * sc, 0, 0, 7); g.fill();
-  g.globalAlpha = al; const eg = g.createRadialGradient(ex - 25 * sc, ey - 35 * sc, 5, ex, ey, 0.03 * s * sc); eg.addColorStop(0, '#fffdf8'); eg.addColorStop(1, '#e9dcc4');
-  g.fillStyle = eg; g.beginPath(); g.ellipse(ex, ey, 0.022 * s * sc, 0.0285 * s * sc, H.v[0] * 0.8, 0, 7); g.fill(); g.lineWidth = 2; g.strokeStyle = '#b8a688'; g.stroke(); g.globalAlpha = 1;
-  if (H.end && (H.fall || 0) >= 1) { g.fillStyle = dark ? '#eef1f4' : '#15191e'; g.font = '700 40px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText('crack.', cx, cy + 12); }
+function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, sc = 4300, cx = 300, cy = 290;
+  // a camera above and in front of the spoon, looking down at 55 degrees: the bowl shows its depth, the egg its height and its shadow
+  const el = 42 * Math.PI / 180, se = Math.sin(el), ce = Math.cos(el), P = (x, y, z) => [cx + x * sc, cy - (y * se + z * ce) * sc];
+  const zb = (x, y) => (x * x + y * y) / (2 * HB.L), bx = HB.ax + 0.022, by = HB.ay + 0.0285, zr = 0.013, th = 0.004;
+  const dark = matchMedia('(prefers-color-scheme: dark)').matches && document.documentElement.dataset.theme !== 'light';
+  const bg = g.createLinearGradient(0, 0, 0, Hh); bg.addColorStop(0, dark ? '#262b33' : '#f3f5f7'); bg.addColorStop(1, dark ? '#15181d' : '#d9dee3'); g.fillStyle = bg; g.fillRect(0, 0, W, Hh);
+  const ell = (z, kx, ky) => { const c = P(0, 0, z); g.beginPath(); g.ellipse(c[0], c[1], bx * kx * sc, by * ky * se * sc, 0, 0, 7); };
+  // the handle comes toward you and rises a little, like a real spoon's
+  const h0 = P(-0.012, -by + 0.004, zr), h1 = P(0.012, -by + 0.004, zr), h2 = P(0.02, -by - 0.12, zr + 0.03), h3 = P(-0.02, -by - 0.12, zr + 0.03);
+  const hg = g.createLinearGradient(h0[0], 0, h1[0], 0); hg.addColorStop(0, '#7f868e'); hg.addColorStop(0.5, '#d7dce1'); hg.addColorStop(1, '#8b9299');
+  g.fillStyle = hg; g.beginPath(); g.moveTo(...h0); g.lineTo(...h1); g.lineTo(...h2); g.lineTo(...h3); g.fill();
+  // the spoon's back shows under the rim at the front, then the soft shadow on the table far below
+  const ug = g.createLinearGradient(0, P(0, by, 0)[1], 0, P(0, -by, -th)[1]); ug.addColorStop(0, '#5f666d'); ug.addColorStop(0.55, '#b9bfc5'); ug.addColorStop(1, '#6a7178');
+  { const bc = P(0, -0.2 * by, -th), r1 = P(-bx, 0, zr), r2 = P(bx, 0, zr); g.fillStyle = ug; g.beginPath(); // the outside of the bowl curving under the rim, like the back of a real spoon
+    g.moveTo(...r1); g.bezierCurveTo(r1[0] + 4, r1[1] + 60, bc[0] - bx * sc * 0.75, bc[1] + by * se * sc * 0.75, bc[0], bc[1] + by * se * sc * 0.8);
+    g.bezierCurveTo(bc[0] + bx * sc * 0.75, bc[1] + by * se * sc * 0.75, r2[0] - 4, r2[1] + 60, ...r2); g.closePath(); g.fill(); }
+  // the inside of the bowl: dark at the bottom, light toward the rim, with a highlight that slides as you tilt (the light stays put while the phone moves)
+  ell(zr, 1, 1); const b0 = P(0, 0, 0), lx = -H.f[0] / 9.81, ly = H.f[1] / 9.81, hl = P(-0.018 + lx * 0.02, 0.022 + ly * 0.02, zr * 0.7);
+  const gr = g.createRadialGradient(hl[0], hl[1], 4, b0[0], b0[1] + 20, by * sc * 0.95); gr.addColorStop(0, '#ffffff'); gr.addColorStop(0.18, '#e4e8ec'); gr.addColorStop(0.65, '#a7aeb6'); gr.addColorStop(1, '#727980');
+  g.fillStyle = gr; g.fill();
+  g.strokeStyle = 'rgba(255,255,255,.18)'; g.lineWidth = 1.5; for (const k of [0.35, 0.6, 0.82]) { const z = zr * k * k; ell(z, k, k); g.stroke(); }
+  ell(zr, 1, 1); g.lineWidth = 7; const rg = g.createLinearGradient(0, cy - by * sc * se, 0, cy + by * sc * se); rg.addColorStop(0, '#f2f4f6'); rg.addColorStop(1, '#6f767d'); g.strokeStyle = rg; g.stroke();
+  // (spoon drawn)
+  // the egg: lying on its side, sitting on the bowl's surface wherever it has slid to
+  let x = H.p[0], y = H.p[1], k = 1, al = 1; if (H.end) { const T = Math.min(1, H.fall || 0); x += H.v[0] * 0.25 * T; y += H.v[1] * 0.25 * T; k = 1 - 0.5 * T; al = 1 - T; }
+  const zs = Math.min(zr + 0.01, zb(x, y)) - (H.end ? 0.08 * Math.min(1, H.fall || 0) ** 2 : 0), a = 0.0285, b = 0.022, c = 0.021;
+  const sp = P(x + 0.005, y - 0.003, zb(x, y)), sr = Math.max(b, a * se) * sc * k; const sg = g.createRadialGradient(sp[0], sp[1], 2, sp[0], sp[1], sr);
+  sg.addColorStop(0, 'rgba(25,30,36,.45)'); sg.addColorStop(1, 'rgba(25,30,36,0)'); g.globalAlpha = al; g.fillStyle = sg; g.beginPath(); g.ellipse(sp[0], sp[1], b * sc * k, a * se * sc * k, 0, 0, 7); g.fill();
+  const ec = P(x, y, zs + c), ry = Math.hypot(a * se, c * ce) * sc * k, rx = b * sc * k, rot = Math.max(-0.5, Math.min(0.5, H.v[0] * 2));
+  g.globalAlpha = al; g.save(); g.translate(ec[0], ec[1]); g.rotate(rot); const eg = g.createRadialGradient(-rx * 0.35, -ry * 0.45, 2, 0, 0, Math.max(rx, ry) * 1.05);
+  eg.addColorStop(0, '#fffefb'); eg.addColorStop(0.5, '#f4ead8'); eg.addColorStop(0.85, '#dccaa8'); eg.addColorStop(1, '#bfa983'); g.fillStyle = eg; g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 7); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-rx * 0.38, -ry * 0.5, rx * 0.16, ry * 0.09, -0.5, 0, 7); g.fill(); g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 7);
+  g.lineWidth = 1.5; g.strokeStyle = 'rgba(120,100,70,.5)'; g.stroke(); g.restore(); g.globalAlpha = 1;
+  if (H.end && (H.fall || 0) >= 1) { g.fillStyle = dark ? '#eef1f4' : '#15191e'; g.font = '700 44px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText('crack.', cx, 70); }
   const t = document.getElementById('h-t'); if (t) t.textContent = H.t.toFixed(1); }
 let holdLoopId = 0;
 function holdLoop() { let last = performance.now(); const id = ++holdLoopId; const tick = (now) => { if (id !== holdLoopId) return; if (S.screen !== 'hold') { window.removeEventListener('devicemotion', holdMotion); return; } const dt = Math.min(0.05, (now - last) / 1000); last = now;
