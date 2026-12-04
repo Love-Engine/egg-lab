@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 13.2 (2026-12-03, rolls off a counter; membrane a little weaker)';
+export const VERSION = 'one-system egg, build 13.3 (2026-12-03, smoother cracks, with sound)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -108,7 +108,7 @@ export function createEggSystem(container) {
   const shellOut = new THREE.MeshPhysicalMaterial({ color: 0xe3d2b2, roughness: 0.6, sheen: 0.2, sheenColor: 0xffffff, side: THREE.FrontSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
   const shellIn = new THREE.MeshStandardMaterial({ color: 0xe8e4da, roughness: 0.85, side: THREE.BackSide });
   const membraneMat = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, roughness: 0.5, transparent: true, opacity: 0.85, side: THREE.DoubleSide });
-  const crackMat = new THREE.LineBasicMaterial({ color: 0x5a4a36, transparent: true, opacity: 0.9 });
+  const crackMat = new THREE.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.85 }); /* hairlines, darker where it hit */
   const yolkMat = new THREE.MeshPhysicalMaterial({ color: 0xf29a12, roughness: 0.38, clearcoat: 0.7, clearcoatRoughness: 0.4, envMapIntensity: 0.6 });
   const dropMat = new THREE.MeshPhysicalMaterial({ color: 0xf2f2ea, roughness: 0.03, transparent: true, opacity: 0.38, envMapIntensity: 2.6, clearcoat: 1 });
 
@@ -299,7 +299,7 @@ export function createEggSystem(container) {
   /* ---------- the crack: the shell splits into plates around where it hit; the membrane links them where they meet ---------- */
   function crack(hitIdx, speed) {
     const R = E.R, over = speed / P.vCrack; E.cracked = true; E.impactSpeed = speed;
-    const hit = new THREE.Vector3(E.r[hitIdx * 3], E.r[hitIdx * 3 + 1], E.r[hitIdx * 3 + 2]), seeds = [];
+    const hit = new THREE.Vector3(E.r[hitIdx * 3], E.r[hitIdx * 3 + 1], E.r[hitIdx * 3 + 2]), seeds = []; E.crackHit = [hit.x, hit.y, hit.z];
     const onSurface = (p) => { let best = 0, bd = 1e9; for (let i = 0; i < M.n; i++) { const d = (M.rest[i * 3] - p.x) ** 2 + (M.rest[i * 3 + 1] - p.y) ** 2 + (M.rest[i * 3 + 2] - p.z) ** 2; if (d < bd) { bd = d; best = i; } } return new THREE.Vector3(M.rest[best * 3], M.rest[best * 3 + 1], M.rest[best * 3 + 2]); };
     /* more energy, more pieces: a crushed spot of small plates where it hit, cracks running out from it, a few long plates beyond (ASSUMED counts) */
     /* the crushed patch: the part of the shell within dent of the floor, where it hit */
@@ -650,17 +650,29 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     { const _a = performance.now(); sync(); E.tSync = (E.tSync || 0) + performance.now() - _a; } }
 
   /* ---------- drawing ---------- */
+  /* the cracks as drawn (looks only; the physics breaks where it breaks): the mesh's zigzag along each crack is smoothed into a gently wandering
+     hairline, kept on the shell, and drawn darker near where it hit. Worked out once at the crack, as offsets each tile carries with it */
+  function crackSmooth(cg) { const ME = E.memEdges || []; E.crackOff = null; if (!ME.length) { cg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(Math.max(1, ME.length) * 12), 3)); return; }
+    const nb = new Map(), add = (a, b) => { (nb.get(a) || nb.set(a, new Set()).get(a)).add(b); }; for (const e of ME) { const u = E.orig[e.uA], v = E.orig[e.vA]; add(u, v); add(v, u); }
+    const P0 = new Map(); for (const o of nb.keys()) P0.set(o, [M.rest[o * 3], M.rest[o * 3 + 1], M.rest[o * 3 + 2]]); let P1 = P0;
+    for (let it = 0; it < 6; it++) { const P2 = new Map(); for (const [o, p] of P1) { const ns = nb.get(o); if (ns.size !== 2) { P2.set(o, p); continue; } let ax = 0, ay = 0, az = 0; for (const q of ns) { const r = P1.get(q); ax += r[0]; ay += r[1]; az += r[2]; } ax /= 2; ay /= 2; az /= 2; P2.set(o, [p[0] + (ax - p[0]) * 0.6, p[1] + (ay - p[1]) * 0.6, p[2] + (az - p[2]) * 0.6]); } P1 = P2; }
+    const off = new Map(); for (const [o, p] of P1) { const w = 0.00035 * Math.sin(p[1] * 900 + p[0] * 400) + 0.00025 * Math.sin(p[2] * 1300 - p[1] * 500); /* a little wander, like a real hairline */
+      const rr = eggRadius(p[1]), rl = Math.hypot(p[0], p[2]) || 1, s2 = rr / rl, x = p[0] * s2 + w * p[2] / rl, z = p[2] * s2 - w * p[0] / rl; off.set(o, [x - M.rest[o * 3], p[1] - M.rest[o * 3 + 1], z - M.rest[o * 3 + 2]]); }
+    E.crackOff = off; E.crackVerts = []; for (let i = 0; i < E.n; i++) if (off.has(E.orig[i])) E.crackVerts.push(i); /* the shell pieces' own edges follow the smoothed line too */ const hit = E.crackHit || [0, -EGG_L / 2, 0], col = new Float32Array(ME.length * 12); let c = 0;
+    const shade = (i) => { const o = E.orig[i], d = Math.hypot(M.rest[o * 3] - hit[0], M.rest[o * 3 + 1] - hit[1], M.rest[o * 3 + 2] - hit[2]), k = Math.min(1, d / 0.05); return [0.16 + 0.24 * k, 0.12 + 0.2 * k, 0.07 + 0.15 * k]; };
+    for (const e of ME) for (const i of [e.uA, e.vA, e.uB, e.vB]) { const sc = shade(i); col[c++] = sc[0]; col[c++] = sc[1]; col[c++] = sc[2]; } cg.setAttribute('color', new THREE.BufferAttribute(col, 3)); }
   function buildMeshes() { for (const o of [outer, inner, memMesh, crackLines]) if (o) { scene.remove(o); o.geometry.dispose(); }
     const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(E.n * 3), 3)); geo.setIndex(new THREE.BufferAttribute(E.tris, 1));
     const gi = new THREE.BufferGeometry(); gi.setAttribute('position', new THREE.BufferAttribute(new Float32Array(E.n * 3), 3)); gi.setIndex(new THREE.BufferAttribute(E.tris, 1));
     outer = new THREE.Mesh(geo, shellOut); inner = new THREE.Mesh(gi, shellIn); /* the tiles drawn where they are; the pale skin drawn where it is, showing where a tile has lifted */ outer.castShadow = inner.castShadow = true; outer.receiveShadow = true; scene.add(outer, inner);
     const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, E.memEdges.length) * 18), 3)); memMesh = new THREE.Mesh(mg, membraneMat); memMesh.castShadow = true; scene.add(memMesh);
-    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, E.memEdges.length) * 12), 3)); crackLines = new THREE.LineSegments(cg, crackMat); scene.add(crackLines); }
+    const cg = new THREE.BufferGeometry(); cg.setAttribute('position', new THREE.BufferAttribute(new Float32Array(Math.max(1, E.memEdges.length) * 12), 3)); crackSmooth(cg); crackLines = new THREE.LineSegments(cg, crackMat); scene.add(crackLines); }
   function sync() { const x = E.x, Gs = E.G || x, pa = outer.geometry.attributes.position.array, pi = inner.geometry.attributes.position.array; for (let i = 0; i < E.n * 3; i++) { pa[i] = Gs[i]; pi[i] = x[i]; }
+    if (E.crackVerts && E.tiles && E.tileOf) for (const i of E.crackVerts) { const d = E.crackOff.get(E.orig[i]), v = _cv.set(d[0], d[1], d[2]).applyQuaternion(E.tiles[E.tileOf[i]].q); pa[i * 3] += v.x; pa[i * 3 + 1] += v.y; pa[i * 3 + 2] += v.z; pi[i * 3] += v.x; pi[i * 3 + 1] += v.y; pi[i * 3 + 2] += v.z; }
     outer.geometry.attributes.position.needsUpdate = true; outer.geometry.computeVertexNormals(); outer.geometry.computeBoundingSphere();
     inner.geometry.attributes.position.needsUpdate = true; inner.geometry.computeVertexNormals(); inner.geometry.computeBoundingSphere();
     const ma = memMesh.geometry.attributes.position.array, ca = crackLines.geometry.attributes.position.array; let k = 0, c = 0;
-    const put = (arr, o, i) => { arr[o] = x[i * 3]; arr[o + 1] = x[i * 3 + 1]; arr[o + 2] = x[i * 3 + 2]; }, putG = (arr, o, i) => { arr[o] = Gs[i * 3]; arr[o + 1] = Gs[i * 3 + 1]; arr[o + 2] = Gs[i * 3 + 2]; };
+    const put = (arr, o, i) => { arr[o] = x[i * 3]; arr[o + 1] = x[i * 3 + 1]; arr[o + 2] = x[i * 3 + 2]; }, putG = (arr, o, i) => { const d = E.crackOff && E.tiles && E.tileOf ? E.crackOff.get(E.orig[i]) : null; if (d) { const t = E.tiles[E.tileOf[i]]; /* the offset is in the egg's rest frame, which each tile's turn carries to the world */ const v = _cv.set(d[0], d[1], d[2]).applyQuaternion(t.q); arr[o] = Gs[i * 3] + v.x; arr[o + 1] = Gs[i * 3 + 1] + v.y; arr[o + 2] = Gs[i * 3 + 2] + v.z; } else { arr[o] = Gs[i * 3]; arr[o + 1] = Gs[i * 3 + 1]; arr[o + 2] = Gs[i * 3 + 2]; } };
     for (const e of E.memEdges) { if (!(e.bu && e.bu.torn) && !(e.bv && e.bv.torn)) { put(ma, k, e.vA); put(ma, k + 3, e.uA); put(ma, k + 6, e.uB); put(ma, k + 9, e.vA); put(ma, k + 12, e.uB); put(ma, k + 15, e.vB); k += 18; }
       putG(ca, c, e.uA); putG(ca, c + 3, e.vA); putG(ca, c + 6, e.uB); putG(ca, c + 9, e.vB); c += 12; }
     memMesh.geometry.setDrawRange(0, k / 3); memMesh.geometry.attributes.position.needsUpdate = true; if (k) { memMesh.geometry.computeVertexNormals(); memMesh.geometry.computeBoundingSphere(); }
@@ -670,6 +682,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
      A drop needs nothing from the player once it starts, so the heavy first second can be worked out before it is shown and then played at full
      speed. snap() copies what one frame looks like (shell, membrane, cracks, white, film, drops, yolk); show(s) puts it back for drawing. The egg
      itself is untouched: the same steps, the same replay */
+  const _cv = new THREE.Vector3(), _cq = new THREE.Quaternion();
   let shownMeshes = null; const simObjs = () => [outer, inner, memMesh, crackLines, whiteBits, drops, yolk, fluid];
   function snap() { const g = (m) => { const G = m.geometry; return { m, pos: G.attributes.position.array.slice(), nrm: G.attributes.normal ? G.attributes.normal.array.slice() : null, dr: [G.drawRange.start, G.drawRange.count] }; };
     const nW = whiteBits.count, nD = drops.count;

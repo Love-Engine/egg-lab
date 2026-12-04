@@ -28,7 +28,7 @@
   <p id="ver" style="font-size:12px;color:#7d8590"></p>
 </main>
 <script type="module">
-import { createEggSystem, VERSION } from './eggsys.js?v=17';
+import { createEggSystem, VERSION } from './eggsys.js?v=18';
 import * as THREE from 'three';
 const S = createEggSystem(document.getElementById('view')); window.eggSys = S;
 const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out'), shareBtn = document.getElementById('share');
@@ -77,7 +77,22 @@ function animPose(now) { const A = anim, p = buf.pose, h = p.h, t = (now - A.t0)
   const tff = to - TO; if (tff >= tf) return null; const u = tff / tf, z = zB + (0 - zB) * u, y = yB - 4.905 * tff * tff; /* falling, turning to how the drop starts */
   const lead = (p.y - FLOOR_T.y) * u * u * u; /* the camera follows the egg down and arrives at the floor view as the drop takes over */
   return { pose: { y, z, q: rollQ(zB + (zB - ZLIP) * u * 3).slerp(p.q, ease(u)) }, cam: new THREE.Vector3(0, y - lead, z * (1 - ease(u)) + LT.z * (1 - u)) }; }
-function press(variant) { if (LIVE_ONLY) return dropLive(variant); const now = performance.now(); if (!buf || buf.used || buf.key !== (+hgt.value) + '|' + variant) newBuffer(variant); /* the drop worked out while you looked is used if it is the one asked for */ buf.used = true; anim = { t0: now, fromFloor: mode === 'frozen' }; mode = 'anim'; play = null; frozen = null; shareBtn.disabled = true; out.textContent = '…'; perf = { dts: [], work: [], t0: now, last: now }; }
+/* sound, made on the spot as on the drop page (no recordings): a sharp crack when it breaks, a crunch of small cracks as the end is crushed, a wet
+   slap when the white gets out, a soft knock if it lands whole, a plop when the yolk slides out. Each played when the egg shown reaches it */
+let AC = null, heard = 0;
+function noise(len, decay, type, freq, gain, at) { const now = AC.currentTime + (at || 0), buf = AC.createBuffer(1, Math.ceil(AC.sampleRate * len), AC.sampleRate), ch = buf.getChannelData(0);
+  for (let i = 0; i < ch.length; i++) { const t = i / AC.sampleRate; ch[i] = (Math.random() * 2 - 1) * Math.exp(-t / decay) * (Math.random() < 0.02 ? 3 : 1); }
+  const src = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); src.buffer = buf; f.type = type; f.frequency.value = freq; g.gain.value = gain; src.connect(f); f.connect(g); g.connect(AC.destination); src.start(now); }
+function thump(f0, f1, dur, gain, at) { const now = AC.currentTime + (at || 0), o = AC.createOscillator(), g = AC.createGain(); o.frequency.setValueAtTime(f0, now); o.frequency.exponentialRampToValueAtTime(f1, now + dur * 0.8); g.gain.setValueAtTime(gain, now); g.gain.exponentialRampToValueAtTime(0.001, now + dur); o.connect(g); g.connect(AC.destination); o.start(now); o.stop(now + dur + 0.02); }
+let tearHeard = false;
+function sounds(tShown) { if (!AC) return; const L = S.state().log;
+  for (let i = heard; i < L.length; i++) { const e = L[i]; if (e.t > tShown) break; heard = i + 1; if (e.event === 'tear') { if (tearHeard) continue; tearHeard = true; }
+    try { if (e.event === 'crack') { const v = Math.min(1, e.speed_m_s / 5); noise(0.05, 0.008, 'highpass', 2500, 0.35 + 0.4 * v); }
+      else if (e.event === 'crushed') { const n = Math.min(10, Math.round(e.shards / 2.5)); for (let k = 0; k < n; k++) noise(0.03, 0.004, 'highpass', 1800 + Math.random() * 2500, 0.12 + 0.1 * Math.random(), 0.004 + k * 0.006 + Math.random() * 0.004); }
+      else if (e.event === 'tear') { noise(0.25, 0.06, 'lowpass', 900, 0.45, 0.02); thump(140, 50, 0.1, 0.45, 0.02); }
+      else if (e.event === 'landed whole') { noise(0.04, 0.006, 'lowpass', 1200, 0.3); thump(220, 120, 0.05, 0.25); }
+      else if (e.event === 'yolk out') { thump(110, 60, 0.12, 0.3); } } catch (er) {} } }
+function press(variant) { try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} heard = 0; tearHeard = false; if (LIVE_ONLY) return dropLive(variant); const now = performance.now(); if (!buf || buf.used || buf.key !== (+hgt.value) + '|' + variant) newBuffer(variant); /* the drop worked out while you looked is used if it is the one asked for */ buf.used = true; anim = { t0: now, fromFloor: mode === 'frozen' }; mode = 'anim'; play = null; frozen = null; shareBtn.disabled = true; out.textContent = '…'; perf = { dts: [], work: [], t0: now, last: now }; }
 let paused = false; /* testing: hold the page still to look at single moments */
 function tick(now) { if (paused) { requestAnimationFrame(tick); return; } const w0 = performance.now(); if (perf) { perf.dts.push(now - perf.last); perf.last = now; }
   if (mode === 'idle') { const hh = buf ? buf.pose.h : +hgt.value; S.setLedge(hh); S.showProxy(idlePose(hh)); S.setCam(ledgeTarget(hh)); }
@@ -85,8 +100,8 @@ function tick(now) { if (paused) { requestAnimationFrame(tick); return; } const 
   else if (mode === 'anim') { if (anim.fromFloor && dirty && frozen) { S.showSnap(frozen); dirty = false; } const a = animPose(now); S.setLedge(buf.pose.h); if (a) { S.showProxy(a.pose); S.setCam(a.cam); } else { mode = 'play'; play = { t0: now, k: -1 }; S.setCam(null); anim.goT0 = anim.overT0; } }
   if (mode === 'play') { let k = Math.floor((now - play.t0) / 1000 / FRAME_S);
     if (k >= buf.frames.length) { if (buf.done) { mode = 'live'; S.showLive(); perf.liveFrom = buf.frames.length; } else { k = buf.frames.length - 1; play.t0 = now - (k + 0.999) * FRAME_S * 1000; play.stalls = (play.stalls || 0) + 1; } } /* caught up: hold, and go on from here */
-    if (mode === 'play' && k !== play.k && k >= 0) { S.showSnap(buf.frames[k]); play.k = k; if (S.state().crackT !== undefined && buf.frames[k].t > S.state().crackT) shareBtn.disabled = false; } }
-  if (mode === 'live') { S.step(Math.min(0.033, (perf.dts[perf.dts.length - 1] || 16) / 1000)); const rr = S.report(); showOutcome(rr); shareBtn.disabled = false;
+    if (mode === 'play' && k !== play.k && k >= 0) { S.showSnap(buf.frames[k]); play.k = k; sounds(buf.frames[k].t); if (S.state().crackT !== undefined && buf.frames[k].t > S.state().crackT) shareBtn.disabled = false; } }
+  if (mode === 'live') { S.step(Math.min(0.033, (perf.dts[perf.dts.length - 1] || 16) / 1000)); sounds(S.state().t); const rr = S.report(); showOutcome(rr); shareBtn.disabled = false;
     if (!(rr.t < 4 || (!rr.sleeping && rr.t < 8))) finish(); }
   S.frame(); if (perf && mode !== 'idle' && mode !== 'frozen') perf.work.push(performance.now() - w0); requestAnimationFrame(tick); }
 function finish() { const r = S.report(), E = S.state(); showOutcome(r); shareData = { r, frames: E.frames.slice(), perf: summary(), stalls: play ? play.stalls || 0 : 0 }; frozen = S.snap(); mode = 'frozen'; buf = null; perf = null;
@@ -96,7 +111,7 @@ function stats(a) { const b = [...a].sort((x, y) => x - y); return { n: b.length
 function summary() { if (!perf) return null; const wall = (performance.now() - perf.t0) / 1000, r = S.report(); return { frame_gap: stats(perf.dts.slice(1)), work_per_frame: stats(perf.work), sim_seconds: r.t, wall_seconds: +wall.toFixed(2), wait_before_fall_s: anim && anim.goT0 ? +((anim.goT0 - anim.t0) / 1000).toFixed(2) : null, stalls: play ? play.stalls || 0 : 0, worked_ahead: !LIVE_ONLY }; }
 /* the old way, kept to compare: worked out as it is shown */
 let loop = 0; function dropLive(endFirst) { endFirst = endFirst === 'end' ? true : endFirst === 'side' ? false : undefined; mode = 'oldlive'; S.start({ h: +hgt.value, endFirst }); S.showLive(); const id = ++loop; let last = performance.now(); perf = { dts: [], work: [], t0: performance.now(), last }; shareBtn.disabled = true;
-  const t2 = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); perf.work.push(performance.now() - w0); const rr = S.report(); if (rr.impact_m_s > 0) shareBtn.disabled = false; if (rr.t < 4 || (!rr.sleeping && rr.t < 8)) requestAnimationFrame(t2); else { showOutcome(rr); shareData = { r: rr, frames: S.state().frames.slice(), perf: summary() }; shareBtn.disabled = false; } };
+  const t2 = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); sounds(S.state().t); last = now; S.frame(); perf.work.push(performance.now() - w0); const rr = S.report(); if (rr.impact_m_s > 0) shareBtn.disabled = false; if (rr.t < 4 || (!rr.sleeping && rr.t < 8)) requestAnimationFrame(t2); else { showOutcome(rr); shareData = { r: rr, frames: S.state().frames.slice(), perf: summary() }; shareBtn.disabled = false; } };
   requestAnimationFrame(t2); }
 shareBtn.onclick = async () => { const sd = shareData || (S.report() && { r: S.report(), frames: S.state().frames.slice(), perf: summary() }); if (!sd) return; const r = sd.r;
   const d = { kind: 'egg-lab one-system drop debug', build: S.version, when: new Date().toISOString(),
@@ -111,6 +126,6 @@ document.getElementById('end').onclick = () => press('end');
 document.getElementById('side').onclick = () => press('side');
 document.getElementById('ver').textContent = VERSION + (LIVE_ONLY ? ' (worked out as shown)' : ' · worked out ahead');
 if (LIVE_ONLY) { S.start({ h: 0.5 }); S.showLive(); S.frame(); } else { newBuffer('drop'); requestAnimationFrame(tick); }
-window.eggPage = { pause: (v) => { paused = v; }, at: (ms) => { const a = animPose(anim.t0 + ms); if (a) { S.setLedge(buf.pose.h); S.showProxy(a.pose); S.setCam(a.cam); } S.frame(); return a ? a.pose : null; }, idle: () => { const hh = buf.pose.h; S.setLedge(hh); S.showProxy(idlePose(hh)); S.setCam(ledgeTarget(hh)); S.frame(); }, get mode() { return mode; }, get buf() { return buf; }, get anim() { return anim; }, get play() { return play; }, press, summary: () => shareData && shareData.perf, shared: () => shareData };
+window.eggPage = { get heard() { return [heard, tearHeard, AC ? AC.state : null]; }, pause: (v) => { paused = v; }, at: (ms) => { const a = animPose(anim.t0 + ms); if (a) { S.setLedge(buf.pose.h); S.showProxy(a.pose); S.setCam(a.cam); } S.frame(); return a ? a.pose : null; }, idle: () => { const hh = buf.pose.h; S.setLedge(hh); S.showProxy(idlePose(hh)); S.setCam(ledgeTarget(hh)); S.frame(); }, get mode() { return mode; }, get buf() { return buf; }, get anim() { return anim; }, get play() { return play; }, press, summary: () => shareData && shareData.perf, shared: () => shareData };
 </script>
 </body></html>
