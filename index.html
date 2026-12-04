@@ -79,6 +79,7 @@ const bookKg = () => (num(S.bookG) > 0 ? num(S.bookG) / 1000 : 1);
 const lab = () => LABS.find((l) => l.id === S.lab);
 const kg1 = (x) => (Math.round(x * 10) / 10).toString();
 function go(s) { S.screen = s; save(); render(); }
+const GAMEOFFER = new URLSearchParams(location.search).get('game') === 'spoon15'; /* the card's link opens the game's start */
 function top(back, step) { return `<div class="top"><button data-go="${back}">← Back</button><span>${step}</span></div>`; }
 
 function stand(n, cracked) { // the egg stand, with the books on it
@@ -173,6 +174,7 @@ const V = {
       : H.on ? (H.src === 'touch' ? H.note || 'Drag to tip the spoon.' : '') : 'Hold your phone flat, screen up, like a spoon with an egg in it. Every tilt and bump of your hand reaches the egg. Then do what the screen asks.'}</p>
     ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${Object.entries(SPOONS).map(([k, v]) => `<button aria-pressed="${(S.spoonKind || 'tbsp') === k}" data-spoonkind="${k}">${v.name}${k === 'tbsp' ? ' (the real race)' : ' (easy)'}</button>`).join('')}</div>`}
     ${H.on && !H.end ? '' : `<div class="seg" style="margin:6px 0">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}</div>`}
+    ${(H.on && !H.end) ? (gameGoal() ? `<div class="soft small" style="text-align:center">Goal: ${esc(gameGoal().text)} · <span id="g-left"></span> left <button data-act="pineapples" style="margin-left:6px;background:#c9a227;border:0;border-radius:8px;padding:2px 8px">Pineapples</button></div>` : '') : gameBanner()}${GAMEOFFER && !S.game ? `<div class="note" style="border:1px solid var(--e)"><b>Spoon challenge</b> (the game you said yes to): for 15 minutes, a goal before each round, which you can take or skip. Stop any time with <b>pineapples</b>. <button class="btn" data-act="gamestart" style="margin-top:6px;background:var(--e)">Start the 15 minutes</button></div>` : ''}
     <div id="hprompt" class="mid" style="min-height:36px;text-align:center">${H.on && !H.end ? esc(H.prompt) : ''}</div>
     <div id="holdwrap"><canvas id="holdc" width="600" height="720"></canvas></div>
     <div class="row small"><div class="grow">Held <b id="h-t">${H.t.toFixed(1)}</b> s</div><div class="grow">${best ? `Longest <b>${best.toFixed(1)}</b> s` : ''}</div></div>
@@ -621,13 +623,34 @@ let HB = SPOONS.tbsp;
 // whose set insides turn with it. ASSUMED: 58 g, a tenth of it shell, radius 2.2 cm, the liquid turning like a solid ball (2/5 m r^2) when it turns.
 const EGG = (() => { const r = 0.022, m = 0.058, ms = 0.0058, nu = 0.0116 / 1134.1; return { r, m, Is: 2 / 3 * ms * r * r, Il: 0.4 * (m - ms) * r * r, tau: r * r / (nu * Math.PI * Math.PI) }; })();
 const ASKS = ['Turn around slowly', 'Walk to the door and back', 'Stand up, or sit down', 'Take five steps', 'Look behind you', 'Walk to another room', 'Wave hello with your other hand', 'Crouch down and back up', 'Turn around, quickly this time', 'Walk in a little circle'];
+
+/* ---------- a game with announced rules (decision 177): the spoon challenge ----------
+   What happens: for 15 minutes of the spoon game, a goal is set before each round, which she can take or skip. The window: 15
+   minutes from the moment she starts it. Stop word: pineapples (the button, or saying it) ends it at once. Nothing leaves this
+   phone: goals and results stay in this page's own storage. The why is sealed (sealed/ in this repository), never shown here. */
+const GOALS = [
+  { id: 'hold20', text: 'Keep it in the spoon for 20 seconds', ok: (R) => R.t >= 20 },
+  { id: 'beat', text: 'Beat your longest with this spoon and egg', ok: (R) => R.t > R.prevBest && R.prevBest > 0 },
+  { id: 'asks3', text: 'Do three of the screen\'s requests without dropping it', ok: (R) => R.asks >= 4 },
+  { id: 'rim', text: 'Let it reach the rim (you\'ll feel a buzz), then save it and hold on 5 more seconds', ok: (R) => R.saved },
+  { id: 'boiled15', text: 'Switch to the hard-boiled egg and hold it for 15 seconds', ok: (R) => R.egg === 'boiled' && R.t >= 15 },
+  { id: 'serve45', text: 'Use the serving spoon and hold it for 45 seconds', ok: (R) => R.spoon !== 'tbsp' && R.t >= 45 },
+  { id: 'raw30', text: 'Raw egg, tablespoon: 30 seconds', ok: (R) => R.egg !== 'boiled' && R.spoon === 'tbsp' && R.t >= 30 } ];
+function gameNew() { const order = GOALS.map((g) => g.id).sort(() => Math.random() - 0.5); S.game = { kind: 'spoon15', t0: Date.now(), until: Date.now() + 15 * 60000, order, k: 0, done: [], skipped: [], rounds: 0, over: false }; save(); }
+function gameLive() { const G = S.game; if (!G || G.over) return null; if (Date.now() > G.until) { gameEnd('The 15 minutes are up.'); return null; } return G; }
+function gameGoal() { const G = gameLive(); return G ? GOALS.find((g) => g.id === G.order[G.k % G.order.length]) : null; }
+function gameEnd(why) { const G = S.game; if (!G || G.over) return; G.over = true; G.endWhy = why; G.endAt = Date.now(); save(); }
+function gameRound(R) { const G = gameLive(); if (!G) return; G.rounds++; const g = gameGoal(); if (g && g.ok(R)) { G.done.push(g.id); G.k++; G.flash = 'Goal done: ' + g.text.toLowerCase() + '.'; } else G.flash = ''; save(); }
+function gameBanner() { const G = S.game; if (!G) return ''; if (G.over) return G.seen ? '' : `<div class="note" style="border:1px solid var(--e)"><b>Game over.</b> ${esc(G.endWhy || '')} Goals done: ${G.done.length}${G.skipped.length ? ', skipped ' + G.skipped.length : ''}, in ${G.rounds} round${G.rounds === 1 ? '' : 's'}. Nothing is still running. The why is in a sealed note you can open whenever you like: <a href="https://github.com/Love-Engine/egg-lab/blob/main/sealed/spoon-challenge-2026-12-04.md" target="_blank" rel="noopener">open the sealed why</a>. <button class="btn" data-act="gameseen" style="margin-top:6px">Close</button></div>`;
+  const g = gameGoal(); if (!g) return ''; const left = Math.max(0, G.until - Date.now()), mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
+  return `<div class="note" style="border:1px solid var(--e)">${G.flash ? `<b>${esc(G.flash)}</b><br>` : ''}<b>Goal:</b> ${esc(g.text)}<br><span class="soft small">Spoon challenge · <span id="g-left">${mm}:${String(ss).padStart(2, '0')}</span> left · goals done ${G.done.length}</span><div class="row" style="margin-top:6px"><button class="btn" data-act="gameskip" style="flex:1">Skip this goal</button><button class="btn" data-act="pineapples" style="flex:1;background:#c9a227">Pineapples (stop)</button></div></div>`; }
 let H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false };
 function holdMotion(ev) { const a = ev.accelerationIncludingGravity; if (!a || a.x == null) return; H.got = true; if (H.src !== 'motion') return;
   let x = a.x, y = a.y, z = a.z; const ang = (screen.orientation && screen.orientation.angle) || window.orientation || 0; // keep 'right' as the screen's right
   if (ang === 90) [x, y] = [-y, x]; else if (ang === -90 || ang === 270) [x, y] = [y, -x]; else if (ang === 180) [x, y] = [-x, -y];
   if (H.flip == null && Math.abs(z) > 4) H.flip = z < 0 ? -1 : 1; const k = H.flip || 1; // older iPhones report these the other way round
   H.f = [0.5 * H.f[0] + 0.5 * k * x, 0.5 * H.f[1] + 0.5 * k * y, 0.5 * H.f[2] + 0.5 * k * z]; }
-async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], wl: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '' };
+async function holdStart() { HB = SPOONS[S.spoonKind || 'tbsp']; try { AC = AC || new (window.AudioContext || window.webkitAudioContext)(); AC.resume(); } catch (e) {} H = { on: true, end: false, t: 0, p: [0, 0], v: [0, 0], wl: [0, 0], f: [0, 0, 9.81], src: 'motion', got: false, prompt: 'Hold it steady…', nextAsk: 4, rimT: 0, why: '', asks: 0, rimAt: -1, prevBest: (S.holdBests || {})[(S.spoonKind || 'tbsp') + (S.eggKind === 'boiled' ? '-boiled' : '')] || 0 };
   try { if (window.DeviceMotionEvent && typeof DeviceMotionEvent.requestPermission === 'function') { const r = await DeviceMotionEvent.requestPermission(); if (r !== 'granted') H.denied = true; } } catch (e) { H.denied = true; } // if the phone still sends motion, use it; the check below falls back to touch if it doesn't
   if (!window.DeviceMotionEvent) { H.src = 'touch'; H.note = 'No motion sensor here, so drag to tip the spoon instead.'; }
   window.removeEventListener('devicemotion', holdMotion); window.addEventListener('devicemotion', holdMotion);
@@ -639,10 +662,11 @@ function holdStep(dt) { const f = H.f, boiled = S.eggKind === 'boiled', wl = H.w
     else { const rel = H.v[k] / EGG.r - wl[k]; H.v[k] += (EGG.m * F - EGG.Il * rel / (EGG.tau * EGG.r)) / (EGG.m + EGG.Is / r2) * dt; wl[k] += rel / EGG.tau * dt; } } // only the shell turns at once; the liquid drags behind H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
   H.p[0] += H.v[0] * dt; H.p[1] += H.v[1] * dt; H.t += dt;
   const r = Math.hypot(H.p[0] / HB.ax, H.p[1] / HB.ay);
+  if (r > 0.85 && H.rimAt < 0) H.rimAt = H.t;
   if (r > 0.85 && H.t - H.rimT > 0.35) { H.rimT = H.t; try { navigator.vibrate && navigator.vibrate(12); } catch (e) {} }
   if (r > 1 || f[2] < 2) { H.end = true; H.fall = 0; H.why = f[2] < 2 ? 'The spoon tipped too far over.' : `It went over the rim${H.ask ? ' while you were doing: ' + H.ask.toLowerCase() : ''}.`;
-    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} const kb = S.holdBests || (S.holdBests = {}), kk = (S.spoonKind || 'tbsp') + (S.eggKind === 'boiled' ? '-boiled' : ''); if (H.t > (kb[kk] || 0)) kb[kk] = H.t; save(); }
-  if (H.t > H.nextAsk) { H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
+    try { navigator.vibrate && navigator.vibrate([60, 40, 160]); } catch (e) {} const kb = S.holdBests || (S.holdBests = {}), kk = (S.spoonKind || 'tbsp') + (S.eggKind === 'boiled' ? '-boiled' : ''); if (H.t > (kb[kk] || 0)) kb[kk] = H.t; save(); gameRound({ t: H.t, prevBest: H.prevBest, asks: H.asks, saved: H.rimAt >= 0 && H.t - H.rimAt >= 5, egg: S.eggKind || 'raw', spoon: S.spoonKind || 'tbsp', flat: false }); }
+  if (H.t > H.nextAsk) { H.asks = (H.asks || 0) + 1; H.ask = ASKS[Math.floor(Math.random() * ASKS.length)]; H.prompt = H.ask; H.nextAsk = H.t + 8 + Math.random() * 4; const e = document.getElementById('hprompt'); if (e) e.textContent = H.prompt; } }
 function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) return; const g = cv.getContext('2d'), W = 600, Hh = 720, sc = HB.sc, cx = 300, cy = HB.cy;
   // a camera above and in front of the spoon, looking down at 55 degrees: the bowl shows its depth, the egg its height and its shadow
   const el = 42 * Math.PI / 180, se = Math.sin(el), ce = Math.cos(el), P = (x, y, z) => [cx + x * sc, cy - (y * se + z * ce) * sc];
@@ -677,7 +701,7 @@ function holdDraw() { const cv = document.getElementById('holdc'); if (!cv) retu
   g.fillStyle = 'rgba(255,255,255,.7)'; g.beginPath(); g.ellipse(-rx * 0.38, -ry * 0.5, rx * 0.16, ry * 0.09, -0.5, 0, 7); g.fill(); g.beginPath(); g.ellipse(0, 0, rx, ry, 0, 0, 7);
   g.lineWidth = 1.5; g.strokeStyle = 'rgba(120,100,70,.5)'; g.stroke(); g.restore(); g.globalAlpha = 1;
   if (H.end && (H.fall || 0) >= 1) { g.fillStyle = dark ? '#eef1f4' : '#15191e'; g.font = '700 44px Figtree, sans-serif'; g.textAlign = 'center'; g.fillText('crack.', cx, 70); }
-  const t = document.getElementById('h-t'); if (t) t.textContent = H.t.toFixed(1); }
+  const t = document.getElementById('h-t'); if (t) t.textContent = H.t.toFixed(1); const gl = document.getElementById('g-left'), G = S.game; if (gl && G && !G.over) { const left = Math.max(0, G.until - Date.now()); gl.textContent = Math.floor(left / 60000) + ':' + String(Math.floor(left / 1000) % 60).padStart(2, '0'); } }
 function holdMount3D() { const w = document.getElementById('holdwrap'); if (!w) return false; try { w.innerHTML = '<div id="hold3d" style="width:100%;max-width:420px;aspect-ratio:600/720;margin:6px auto"></div>'; const el = w.firstChild;
     if (!E3) E3 = window.createEggDrop(el); else el.appendChild(E3.canvas); E3.resize(); return true; } catch (e) { E3failed = true; return false; } }
 let holdLoopId = 0;
@@ -867,6 +891,10 @@ function bind() {
       case 'spoon': spoonNew(); return go('spoon');
       case 'hold': H = { on: false, end: false, t: 0, p: [0, 0], v: [0, 0], f: [0, 0, 9.81], src: 'motion' }; return go('hold');
       case 'holdgo': holdStart(); return;
+      case 'gamestart': gameNew(); return render();
+      case 'gameskip': { const G = gameLive(); if (G) { G.skipped.push(G.order[G.k % G.order.length]); G.k++; G.flash = ''; save(); } return render(); }
+      case 'pineapples': gameEnd('Stopped with pineapples.'); if (H.on && !H.end) { H.end = true; H.why = 'Game stopped.'; } return render();
+      case 'gameseen': if (S.game) { S.game.seen = true; save(); } return render();
       case 'ftundo': FT.pts.pop(); return render();
       case 'ftnew': if (FT.pts.length) { FT.pts = []; return render(); } if (FT.url) URL.revokeObjectURL(FT.url); FT = { url: null, w: 0, h: 0, pts: [] }; return render();
       case 'ftuse': { const m = ftMeasure(); if (!m) return; S.fit = { h: m.h, gap: m.gap, rock: m.rock, err: m.err, width: S.eggW }; S.batch = null; SE = newEggs(); return go('sim'); }
@@ -890,6 +918,7 @@ function bind() {
   document.addEventListener('keydown', (ev) => { if (S.screen !== 'spoon' || G.end) return; const k = ev.key; if (k === 'ArrowLeft') G.tilt = Math.min(0.7, G.tilt + 0.12); else if (k === 'ArrowRight') G.tilt = Math.max(-0.7, G.tilt - 0.12);
     else if (k === 'ArrowUp') G.want = Math.min(SP.vmax, G.want + 0.2); else if (k === 'ArrowDown') G.want = Math.max(0, G.want - 0.2); else return; ev.preventDefault(); }); }
 }
+if (GAMEOFFER && S.screen !== 'hold') S.screen = 'hold'; /* the game's link lands on the spoon */
 render();
 }
 </script></body></html>
