@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 11 (2026-12-03, faster)';
+export const VERSION = 'one-system egg, build 12 (2026-12-03, settles still, crushed where it lands)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -33,8 +33,15 @@ export const P = {
   peelF: 0.1,           /* force at which the membrane peels away from the shell's edge instead of holding, N per link (ASSUMED) */
   tearGap: 0.02,        /* stretched across a gap this far, it tears even without a cut, m (ASSUMED) */
   leakW: 0.0005,        /* a torn spot still leaks through the crack over it when the plates close back: the width it leaks through, m (ASSUMED) */
+  /* crumple (the owner, 2026-12-03 18:44): the end that hits doesn't just crack, it is crushed. In the first millisecond the shell there breaks into
+     small shards that are driven in and flattened against the floor, still stuck to the membrane; the egg comes to rest on that crushed patch */
+  crushD: 0.0009,       /* how far the shell is crushed in, per unit of impact speed over what cracks it (past 1.2 times), m (ASSUMED: about 1.5 mm from 30 cm, 5 mm from 1.5 m; judged by eye, not measured) */
+  crushMax: 0.006,      /* crushed in at most this far, m (ASSUMED) */
+  crushPiece: 0.0045,   /* crushed shards are about this big, m (ASSUMED; real ones are smaller, this is what the mesh carries) */
+  crushN: 24,           /* at most this many crushed shards (cost on a phone) */
+  stick: 150, stickV: 0.05, /* the membrane and thick white are tacky: slow creeping of a piece against the rest dies out fast, at up to this rate per second below this speed, m/s (ASSUMED). With every step at the fine size, this ends the shimmer of the pieces while the egg settles */
   cd: 0.6,              /* discharge coefficient of the opening (ASSUMED, a sharp-edged hole) */
-  rebound: 0.05,        /* a raw egg barely leaves the floor after landing: the whole egg's upward speed is held under this share of its landing speed for 0.3 s (ASSUMED; a guard, as the solver can turn the liquid's fall into a jump) */
+  rebound: 0.01,        /* a raw egg barely leaves the floor after landing: the whole egg's upward speed is held under this share of its landing speed for 0.3 s (ASSUMED; was 0.05 to build 11, which let a 1.5 m egg hop 5 mm; a guard, as the solver can turn the liquid's fall into a jump) */
   iters: 3,
   grip: 1.0,            /* static friction of a wet shell on slate (ASSUMED) */
   impactIters: 2,
@@ -59,7 +66,7 @@ export const P = {
   /* the physics always moves in the same small steps, whatever the screen's frame rate: bigger steps made the shell and membrane stiffer, so on a
      slow phone (30 frames a second) nothing tore (found by the owner, 2026-12-03). A frame does at most maxSub steps; a phone that can't keep up
      sees the moment of impact in slight slow motion rather than a different egg */
-  hStep: 1 / 1200, maxSub: 40, whiteStep: 1 / 180, detail: 13,
+  hStep: 1 / 1200, maxSub: 40, fineAlways: true, /* steps four times longer after the impact made the pieces shimmer against each other while settling (measured 2026-12-03: 5 to 10 times the jitter); so every step is the fine one */ whiteStep: 1 / 180, detail: 13,
 };
 
 function eggRadius(y) { const L = EGG_L, B = EGG_B, w = EGG_W, q = (L * L - 4 * y * y) / (L * L + 8 * w * y + 4 * w * w); return q > 0 ? B / 2 * Math.sqrt(q) : 0; }
@@ -182,7 +189,7 @@ export function createEggSystem(container) {
       const sp = Math.min(speed * 0.2, 0.25); /* the thick white is too stiff to jet: it comes out slower than the pressure alone would push water (ASSUMED share) */ WV[i * 3] = vel.x + out.x * sp; WV[i * 3 + 1] = vel.y + out.y * sp; WV[i * 3 + 2] = vel.z + out.z * sp;
       if (Wanchor && !Wanchor.broke && Wanchor.i >= 0) link(Wanchor.i, i, Wd0); /* it comes out joined to what came before it */ linkNear(i);
       Wanchor = { i, s: E.mouthIdx, rest: Wd0, broke: false };
-      const Y = E.yolk; if (!Y.burst && Math.hypot(WX[i * 3] - Y.x.x, WX[i * 3 + 1] - Y.x.y, WX[i * 3 + 2] - Y.x.z) < 0.045) tether(i); /* it was round the yolk a moment ago: still tied to it */ } }
+      const Y = E.yolk; if (!Y.burst && Y.free && Math.hypot(WX[i * 3] - Y.x.x, WX[i * 3 + 1] - Y.x.y, WX[i * 3 + 2] - Y.x.z) < 0.045) tether(i); /* it was round the yolk a moment ago: still tied to it. Only once the yolk is out too: through the shell it held white up against the outside of the egg (seen 2026-12-03) */ } }
   /* a burst yolk: out on the floor it becomes yellow pieces of the same soft body, with the yolk's own law; still inside, it leaves mixed with the white */
   function burstYolk() { const Y = E.yolk; if (Y.burst) return; Y.burst = true; yolk.visible = false; Yt.forEach((t) => (t.broke = true)); const vy = 4 / 3 * Math.PI * P.yolkR ** 3;
     E.log.push({ t: +E.t.toFixed(4), event: 'yolk burst', inside: !Y.free });
@@ -293,14 +300,20 @@ export function createEggSystem(container) {
     const hit = new THREE.Vector3(E.r[hitIdx * 3], E.r[hitIdx * 3 + 1], E.r[hitIdx * 3 + 2]), seeds = [];
     const onSurface = (p) => { let best = 0, bd = 1e9; for (let i = 0; i < M.n; i++) { const d = (M.rest[i * 3] - p.x) ** 2 + (M.rest[i * 3 + 1] - p.y) ** 2 + (M.rest[i * 3 + 2] - p.z) ** 2; if (d < bd) { bd = d; best = i; } } return new THREE.Vector3(M.rest[best * 3], M.rest[best * 3 + 1], M.rest[best * 3 + 2]); };
     /* more energy, more pieces: a crushed spot of small plates where it hit, cracks running out from it, a few long plates beyond (ASSUMED counts) */
-    const nCrush = Math.max(0, Math.min(12, Math.round(3 * (over - 1.2)))), nNear = Math.max(2, Math.min(9, Math.round(2 + 2.5 * (over - 1)))), nFar = 2 + Math.floor(R() * 3);
+    /* the crushed patch: the part of the shell within dent of the floor, where it hit */
+    const dent = Math.min(P.crushMax, P.crushD * Math.max(0, over - 1.2)); let ylo = 1e9; for (let i = 0; i < M.n; i++) ylo = Math.min(ylo, E.x[i * 3 + 1]);
+    const inCap = new Uint8Array(M.n), capSeeds = []; if (dent > 0.0008) { const order = []; for (let i = 0; i < M.n; i++) if (E.x[i * 3 + 1] < ylo + dent) { inCap[i] = 1; order.push(i); }
+      for (let k = order.length - 1; k > 0; k--) { const j = Math.floor(R() * (k + 1)); const tt = order[k]; order[k] = order[j]; order[j] = tt; }
+      for (const i of order) { if (capSeeds.length >= P.crushN) break; const p = new THREE.Vector3(M.rest[i * 3], M.rest[i * 3 + 1], M.rest[i * 3 + 2]); if (capSeeds.every((q) => q.distanceTo(p) > P.crushPiece)) capSeeds.push(p); } }
+    const nCrush = capSeeds.length ? 0 : Math.max(0, Math.min(12, Math.round(3 * (over - 1.2)))), nNear = Math.max(2, Math.min(9, Math.round(2 + 2.5 * (over - 1)))), nFar = 2 + Math.floor(R() * 3);
     for (let k = 0; k < nCrush; k++) seeds.push(onSurface(hit.clone().add(new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(0.001 + R() * 0.004))));
     for (let k = 0; k < nNear; k++) seeds.push(onSurface(hit.clone().add(new THREE.Vector3(R() - 0.5, R() - 0.5, R() - 0.5).normalize().multiplyScalar(0.006 + R() * 0.012))));
     for (let k = 0; k < nFar; k++) { let s; do { const i = Math.floor(R() * M.n); s = new THREE.Vector3(M.rest[i * 3], M.rest[i * 3 + 1], M.rest[i * 3 + 2]); } while (s.distanceTo(hit) < 0.02); seeds.push(s); }
-    if (!nCrush) seeds.push(hit.clone());
-    const own = (x, y, z) => { let best = 0, bd = 1e9; for (let s = 0; s < seeds.length; s++) { const d = Math.hypot(x - seeds[s].x, y - seeds[s].y, z - seeds[s].z) * (1 + 0.1 * Math.sin(x * 160 + s * 1.7) * Math.sin(y * 140 - s) + 0.05 * Math.sin(z * 300 + s)); if (d < bd) { bd = d; best = s; } } return best; };
+    for (const q of capSeeds) seeds.push(q); if (!nCrush && !capSeeds.length) seeds.push(hit.clone());
+    const nOut = seeds.length - capSeeds.length; /* cap seeds are last: a crushed shard is only made of crushed shell, and the crushed patch only of shards */
+    const own = (x, y, z, cap) => { let best = 0, bd = 1e9; for (let s = cap ? nOut : 0; s < (cap ? seeds.length : nOut); s++) { const d = Math.hypot(x - seeds[s].x, y - seeds[s].y, z - seeds[s].z) * (1 + 0.1 * Math.sin(x * 160 + s * 1.7) * Math.sin(y * 140 - s) + 0.05 * Math.sin(z * 300 + s)); if (d < bd) { bd = d; best = s; } } return best; };
     const T = M.tris, nT = T.length / 3, tp = new Int32Array(nT);
-    for (let t = 0; t < nT; t++) { const a = T[t * 3], b = T[t * 3 + 1], c = T[t * 3 + 2]; tp[t] = own((M.rest[a * 3] + M.rest[b * 3] + M.rest[c * 3]) / 3, (M.rest[a * 3 + 1] + M.rest[b * 3 + 1] + M.rest[c * 3 + 1]) / 3, (M.rest[a * 3 + 2] + M.rest[b * 3 + 2] + M.rest[c * 3 + 2]) / 3); }
+    for (let t = 0; t < nT; t++) { const a = T[t * 3], b = T[t * 3 + 1], c = T[t * 3 + 2]; tp[t] = own((M.rest[a * 3] + M.rest[b * 3] + M.rest[c * 3]) / 3, (M.rest[a * 3 + 1] + M.rest[b * 3 + 1] + M.rest[c * 3 + 1]) / 3, (M.rest[a * 3 + 2] + M.rest[b * 3 + 2] + M.rest[c * 3 + 2]) / 3, capSeeds.length > 0 && inCap[a] + inCap[b] + inCap[c] >= 2); }
     /* split: one particle for each original point and each plate it belongs to; positions and speeds carried over */
     const copy = new Map(), newOrig = [], newX = [], newV = [], newR = [], areaC = [], tris = new Uint32Array(T.length);
     const get = (vtx, pl) => { const k = vtx * 64 + pl; let id = copy.get(k); if (id === undefined) { id = newOrig.length; copy.set(k, id); newOrig.push(vtx); newX.push(E.x[vtx * 3], E.x[vtx * 3 + 1], E.x[vtx * 3 + 2]); newV.push(E.v[vtx * 3], E.v[vtx * 3 + 1], E.v[vtx * 3 + 2]); newR.push(M.rest[vtx * 3], M.rest[vtx * 3 + 1], M.rest[vtx * 3 + 2]); areaC.push(0); } return id; };
@@ -330,6 +343,26 @@ export function createEggSystem(container) {
     { const seen = new Set(), me = []; const T2 = E.tris; for (let t = 0; t < T2.length; t += 3) for (let k = 0; k < 3; k++) { const i = T2[t + k], j = T2[t + (k + 1) % 3], key = Math.min(i, j) * 1e6 + Math.max(i, j); if (seen.has(key)) continue; seen.add(key); me.push([i, j, Math.hypot(E.r[i * 3] - E.r[j * 3], E.r[i * 3 + 1] - E.r[j * 3 + 1], E.r[i * 3 + 2] - E.r[j * 3 + 2])]); } E.medges = me; }
     E.plateOf = new Int32Array(n); E.plates.forEach((pl, k) => { for (const i of pl.idx) E.plateOf[i] = k; });
     E.rn = new Float64Array(n * 3); for (let i = 0; i < n; i++) { const o = newOrig[i], rx = M.rest[o * 3], ry = M.rest[o * 3 + 1], rz = M.rest[o * 3 + 2], gx = rx / (EGG_B * EGG_B), gy = ry / (EGG_L * EGG_L), gz = rz / (EGG_B * EGG_B), gl = Math.hypot(gx, gy, gz) || 1; E.rn[i * 3] = gx / gl; E.rn[i * 3 + 1] = gy / gl; E.rn[i * 3 + 2] = gz / gl; } /* the shell's outward direction at each point, at rest */
+    /* crush: each shard mostly in the patch is turned toward the floor and pushed in, so the patch lies nearly flat about dent above where the shell
+       reached; its shards stop where they hit. The liquid it pushes aside leaves by the crushed shell (it is forced through it) */
+    if (dent > 0.0008) { const V1 = volumeOf(E.x, E.vtris), down = new THREE.Vector3(0, -1, 0), qa = new THREE.Quaternion(), c = new THREE.Vector3(), nn = new THREE.Vector3(), pv = new THREE.Vector3(); let shards = 0;
+      for (const pl of E.plates) { let inC = 0; for (const i of pl.idx) inC += inCap[newOrig[i]]; const f = inC / pl.idx.length; if (f < 0.5) continue; shards++;
+        let mt = 0; c.set(0, 0, 0); nn.set(0, 0, 0); for (const i of pl.idx) { c.x += E.m[i] * E.x[i * 3]; c.y += E.m[i] * E.x[i * 3 + 1]; c.z += E.m[i] * E.x[i * 3 + 2]; mt += E.m[i]; pv.set(E.rn[i * 3], E.rn[i * 3 + 1], E.rn[i * 3 + 2]).applyQuaternion(pl.rot); nn.add(pv); } c.multiplyScalar(1 / mt); nn.normalize();
+        qa.setFromUnitVectors(nn, nn.clone().lerp(down, 0.75 * f).normalize()); let low = 1e9;
+        for (const i of pl.idx) { pv.set(E.x[i * 3] - c.x, E.x[i * 3 + 1] - c.y, E.x[i * 3 + 2] - c.z).applyQuaternion(qa).add(c); E.x[i * 3] = pv.x; E.x[i * 3 + 1] = pv.y; E.x[i * 3 + 2] = pv.z; low = Math.min(low, pv.y); }
+        const lift = ylo + dent * (0.85 + 0.3 * R()) - low; for (const i of pl.idx) { E.x[i * 3 + 1] += lift; E.v[i * 3] = 0; E.v[i * 3 + 1] = 0; E.v[i * 3 + 2] = 0; } pl.rot = qa.clone().multiply(pl.rot); }
+      /* the membrane under the patch is set where it now lies (bent, not stretched), and so are the shard edges against each other */
+      for (const b of bonds) { const a = b.a * 3, c2 = b.b * 3; b.rest = Math.max(P.slack, Math.hypot(E.x[a] - E.x[c2], E.x[a + 1] - E.x[c2 + 1], E.x[a + 2] - E.x[c2 + 2])); }
+      E.crushPlates = new Set(E.plates.map((pl, k) => k).filter((k) => { let inC = 0; for (const i of E.plates[k].idx) inC += inCap[newOrig[i]]; return inC / E.plates[k].idx.length >= 0.5; }));
+      /* where a shard was driven in past its neighbour by more than the cut step, its edge has cut the membrane there (the same rule as later) */
+      { let nc = 0; const nr2 = new THREE.Vector3(); for (const b of bonds) { const pa = E.plateOf[b.a], pb = E.plateOf[b.b]; if (pa === pb || !(E.crushPlates.has(pa) || E.crushPlates.has(pb))) continue; const a = b.a * 3, c2 = b.b * 3;
+          nr2.set(E.rn[a], E.rn[a + 1], E.rn[a + 2]).applyQuaternion(E.plates[pa].rot); const st = (E.x[a] - E.x[c2]) * nr2.x + (E.x[a + 1] - E.x[c2 + 1]) * nr2.y + (E.x[a + 2] - E.x[c2 + 2]) * nr2.z;
+          if (Math.abs(st) > P.cutStep) { b.torn = true; b.cut = true; b.tT = E.t; nc++; } } if (nc) { E.cutNow = (E.cutNow || 0) + nc; E.crushCut = nc; } }
+      const dV = Math.max(0, V1 - volumeOf(E.x, E.vtris)); E.V0 -= dV; { const a = Math.min(E.thin, dV * E.thin / E.liq), b2 = Math.min(E.thick, dV - a); E.thin -= a; E.thick -= b2; E.liq = E.thin + E.thick; E.outThin += a; E.outThick += b2; E.out += a + b2; E.squeeze = [a, b2]; }
+      E.mouth = new THREE.Vector3(hit.x, 0, hit.z); { let cx = 0, cz = 0, cc = 0; for (let i = 0; i < n; i++) if (inCap[newOrig[i]]) { cx += E.x[i * 3]; cz += E.x[i * 3 + 2]; cc++; } if (cc) E.mouth.set(cx / cc, ylo + dent * 0.5, cz / cc); } E.mouthV = new THREE.Vector3(); E.lastExit = 0.3; { let lo = 1e9; for (let i = 0; i < n; i++) if (inCap[newOrig[i]] && E.x[i * 3 + 1] < lo) { lo = E.x[i * 3 + 1]; E.mouthIdx = i; } }
+      if (E.squeeze) { const [a, b2] = E.squeeze; E.squeeze = null; E.depThin = (E.depThin || 0) + a; E.depThick = (E.depThick || 0) + b2; /* it comes out of the crushed patch itself, onto the floor round it */
+        deposit(E.mouth.x, E.mouth.z, a, 0.008, h); const out = new THREE.Vector3(E.mouth.x - c.x, 0, E.mouth.z - c.z); if (out.lengthSq() < 1e-10) out.set(1, 0, 0); out.normalize(); whiteSpawn(b2, E.mouth.clone().setY(0.002), out, new THREE.Vector3(), 0.3); Wanchor = null; }
+      E.crush = { dent_mm: +(dent * 1000).toFixed(1), shards, cut: E.crushCut || 0, squeezed_ml: +(dV * 1e6).toFixed(2) }; E.log.push({ t: +E.t.toFixed(4), event: 'crushed', ...E.crush }); }
     E.crackT = E.t; E.log.push({ t: +E.t.toFixed(4), event: 'crack', speed_m_s: +speed.toFixed(3), plates: E.plates.length, links: bonds.length });
     buildMeshes();
   }
@@ -450,7 +483,7 @@ export function createEggSystem(container) {
        would take more than the membrane's puncture strength, the edge is driven through and cuts it (a slice along that seam) */
     const capC = P.cutF * hs * hs, nr = new THREE.Vector3();
     for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const a = b.a * 3, pa = ptPos(b.a), pc = ptPos(b.b);
-      nr.set(E.rn[a], E.rn[a + 1], E.rn[a + 2]).applyQuaternion(ta.q); const st = (pa[0] - pc[0]) * nr.x + (pa[1] - pc[1]) * nr.y + (pa[2] - pc[2]) * nr.z, ex = Math.abs(st) - P.shellT;
+      nr.set(E.rn[a], E.rn[a + 1], E.rn[a + 2]).applyQuaternion(ta.q); const st0 = (pa[0] - pc[0]) * nr.x + (pa[1] - pc[1]) * nr.y + (pa[2] - pc[2]) * nr.z; if (b.st0 === undefined) b.st0 = E.crushPlates && (E.crushPlates.has(E.plateOf[b.a]) || E.crushPlates.has(E.plateOf[b.b])) ? st0 : 0; const st = st0 - b.st0, ex = Math.abs(st) - P.shellT;
       if (ex <= 0) { b.push = 0; continue; } const sg = -Math.sign(st), ra = pointOf(b.a), rb = pointOf(b.b), wa = genW(ta, ra, nr.x, nr.y, nr.z), wb = genW(tb, rb, nr.x, nr.y, nr.z);
       let dl = ex / (wa + wb); if (dl > capC) { dl = capC; b.push = (b.push || 0) + hs / P.iters; if (b.push > 0.001) { b.torn = true; b.cut = true; b.tT = E.t; E.cutNow = (E.cutNow || 0) + 1; continue; } } else b.push = 0;
       push(ta, ra, sg * dl * nr.x, sg * dl * nr.y, sg * dl * nr.z); push(tb, rb, -sg * dl * nr.x, -sg * dl * nr.y, -sg * dl * nr.z); } }
@@ -494,18 +527,19 @@ export function createEggSystem(container) {
     for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const ra = pointOf(b.a), rb = pointOf(b.b), va = vAt(ta, ra), vb = vAt(tb, rb);
       const dx = va[0] - vb[0], dy = va[1] - vb[1], dz = va[2] - vb[2], dv = Math.hypot(dx, dy, dz); if (dv < 1e-6) continue; const nx = dx / dv, ny = dy / dv, nz = dz / dv;
       const l = -kS * dv / (genW(ta, ra, nx, ny, nz) + genW(tb, rb, nx, ny, nz)); imp(ta, ra, l * nx, l * ny, l * nz); imp(tb, rb, -l * nx, -l * ny, -l * nz); }
-    for (const t of E.tiles) { const I = t.pl.idx, Q = t.pl.q, R = t.R; for (let k = 0; k < I.length; k += 3) { const y = t.X[1] + R[3] * Q[k * 3] + R[4] * Q[k * 3 + 1] + R[5] * Q[k * 3 + 2]; if (y > 2e-4) continue;
+    for (const t of E.tiles) { const I = t.pl.idx, Q = t.pl.q, R = t.R; for (let k = 0; k < I.length; k += (P.dbgAllFloor ? 1 : 3)) { const y = t.X[1] + R[3] * Q[k * 3] + R[4] * Q[k * 3 + 1] + R[5] * Q[k * 3 + 2]; if (y > 2e-4) continue;
         const r = pointOf(I[k]), v = vAt(t, r); if (v[1] > 0) { const l = -v[1] / genW(t, r, 0, 1, 0); imp(t, r, 0, l, 0); } /* no bounce off the floor */
         const v2 = vAt(t, r), sl = Math.hypot(v2[0], v2[2]); if (sl > 1e-6) { const nx = v2[0] / sl, nz = v2[2] / sl, l = -Math.min(sl, P.grip * G * hs * 4) / genW(t, r, nx, 0, nz); imp(t, r, l * nx, 0, l * nz); } } } }
   function tileTweaks(hs) { const Y = E.yolk; let M = 0, vx = 0, vy = 0, vz = 0; for (const t of E.tiles) { M += t.M; vx += t.M * t.V[0]; vy += t.M * t.V[1]; vz += t.M * t.V[2]; } vx /= M; vy /= M; vz /= M;
     const k = Math.exp(-(P.slosh * Math.min(1, E.liq / E.liq0) + P.shellDamp) * hs);
-    for (const t of E.tiles) { t.V = [vx + (t.V[0] - vx) * k, vy + (t.V[1] - vy) * k, vz + (t.V[2] - vz) * k]; t.W = t.W.map((w) => w * k); }
+    for (const t of E.tiles) { let kk = k; if (P.stick && (E.cracked || E.touched)) { const rv = Math.hypot(t.V[0] - vx, t.V[1] - vy, t.V[2] - vz) + 0.01 * Math.hypot(...t.W); if (rv < P.stickV) kk *= Math.exp(-P.stick * (1 - rv / P.stickV) * hs); }
+      t.V = [vx + (t.V[0] - vx) * kk, vy + (t.V[1] - vy) * kk, vz + (t.V[2] - vz) * kk]; t.W = t.W.map((w) => w * kk); }
     if (!Y.free) { Y.v.subVectors(Y.x, Y.p).multiplyScalar(1 / hs); Y.v.set(vx + (Y.v.x - vx) * k, vy + (Y.v.y - vy) * k, vz + (Y.v.z - vz) * k); Y.p.copy(Y.x).addScaledVector(Y.v, -hs); }
     const vcap = E.cracked || E.touched ? Math.max(1, E.impactSpeed + 0.5) : 1e9; for (const t of E.tiles) { const a = Math.hypot(...t.V); if (a > vcap) t.V = t.V.map((u) => u * vcap / a); const w = Math.hypot(...t.W); if (w > 300) t.W = t.W.map((u) => u * 300 / w); } /* the solver's safety, as before */
     if (E.cracked || E.touched) { E.tLand ??= E.t; const my = (M * vy + P.yolkMass * Y.v.y) / (M + P.yolkMass), lim = E.t - E.tLand < 0.3 ? P.rebound * E.impactSpeed : 0.1; /* a broken egg on the floor never jumps (ASSUMED guard) */ if (my > lim) { const d = my - lim; for (const t of E.tiles) t.V[1] -= d; Y.v.y -= d; Y.p.y = Y.x.y - Y.v.y * hs; } }
     for (const t of E.tiles) { t.Xp = [t.X[0] - t.V[0] * hs, t.X[1] - t.V[1] * hs, t.X[2] - t.V[2] * hs]; } pointsFromTiles(true); }
 
-  function fineNow() { if (!E.tiles) return true;
+  function fineNow() { if (!E.tiles || P.fineAlways) return true;
     if (!E.cracked && !E.touched) { let low = 1; for (let i = 0; i < E.n; i++) low = Math.min(low, E.x[i * 3 + 1]); return low < 0.03; }
     if (E.t < (E.lastTearT ?? E.crackT ?? E.tLand ?? 0) + 0.25) return true;
     let vm = 0; for (const t of E.tiles) vm = Math.max(vm, Math.hypot(...t.V) + 0.03 * Math.hypot(...t.W)); return vm > 0.25; }
@@ -536,7 +570,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     E.mouthArea = area; E.mouthW = mw > 0 ? mw / Math.max(1, E.bonds.filter((b) => b.torn).length) : 0; if (E.cutNow) { opened += E.cutNow; E.cutNow = 0; if (E.firstTear < 0) E.firstTear = E.t; }
     if (opened) { E.lastTearT = E.t; E.sealed = false; E.log.push({ t: +E.t.toFixed(4), event: 'tear', links: opened }); }
     /* liquid leaves through the opening: Torricelli, from its pressure and how deep the opening sits under the egg's middle */
-    if (!E.sealed && mw > 0) { let bi = -1, bg = -1; for (const b of E.bonds) if (b.torn && b.gap > bg) { bg = b.gap; bi = b.a; } E.mouthIdx = bi;
+    if (!E.sealed && mw > 0) { let bi = -1, bg = 1e9; for (const b of E.bonds) if (b.torn && x[b.a * 3 + 1] < bg) { bg = x[b.a * 3 + 1]; bi = b.a; } E.mouthIdx = bi; /* the white hangs from the lowest torn point, where it comes out (was the widest gap, which could be on top and held white up in the air) */
       if (bi >= 0) E.mouthV = new THREE.Vector3(v[bi * 3], v[bi * 3 + 1], v[bi * 3 + 2]); }
     if (!E.sealed && mw > 0 && E.liq > 0) { E.mouth = new THREE.Vector3(mx / mw, my / mw, mz / mw); let cy = 0, mt = 0; for (let i = 0; i < n; i++) { cy += E.m[i] * x[i * 3 + 1]; mt += E.m[i]; } cy /= mt;
       const head = Math.max(0, cy - E.mouth.y + 0.004), speed = Math.max(Math.sqrt(2 * G * head), Math.sqrt(2 * E.pressure / RHO)), q = release(P.cd * area * Math.sqrt(2 * G * head) * hs, RHO * G * head); /* what its own weight pushes out; squeezing is in the volume step */
@@ -547,7 +581,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     /* the yolk is out when the shell no longer surrounds it: the shell points near it all lie to one side (seen, not decided) */
     if (!Y.free && !E.sealed) { let sx = 0, sy = 0, sz = 0, c = 0; const R2 = (2.2 * P.yolkR) ** 2;
       for (let i = 0; i < n; i += 2) { const dx = x[i * 3] - Y.x.x, dy = x[i * 3 + 1] - Y.x.y, dz = x[i * 3 + 2] - Y.x.z, d2 = dx * dx + dy * dy + dz * dz; if (d2 > R2) continue; const d = Math.sqrt(d2) || 1; sx += dx / d; sy += Math.max(0, dy) / d; sz += dz / d; c++; }
-      if (c === 0 || Math.hypot(sx, sy, sz) / c > 0.6) { Y.free = true; E.V0 = Math.max(0, E.liq); E.log.push({ t: +E.t.toFixed(4), event: 'yolk out' }); } } }
+      if (c === 0 || Math.hypot(sx, sy, sz) / c > 0.6) { Y.free = true; E.V0 = Math.max(0, E.liq); for (let i = 0; i < Wn; i++) if (Math.hypot(WX[i * 3] - Y.x.x, WX[i * 3 + 1] - Y.x.y, WX[i * 3 + 2] - Y.x.z) < 0.03) tether(i); /* the white already out, round where the yolk comes out, takes hold of it */ E.log.push({ t: +E.t.toFixed(4), event: 'yolk out' }); } } }
 
   function step(dtFrame, forceNs) { if (!E) return; const hs = P.hStep; let ns; if (forceNs !== undefined) ns = forceNs; else { E.acc = (E.acc || 0) + Math.max(0, dtFrame); /* the first frame can arrive with a time from before the tap */ ns = Math.floor(E.acc / hs + 1e-9); if (ns > P.maxSub) { ns = P.maxSub; E.acc = 0; } else E.acc -= ns * hs; }
     if (E.frames.length < 20000) E.frames.push(ns); /* how many physics steps each frame took: with the seed, enough to replay the exact drop */
@@ -559,7 +593,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     if (E.tiles && (E.cracked || E.touched) && !E.shellAsleep) { let vm = 0, mt = 0; for (const t of E.tiles) { vm += t.M * (Math.hypot(...t.V) + 0.02 * Math.hypot(...t.W)); mt += t.M; } vm /= mt; /* the shell's average motion by mass: a jittering speck can't keep the egg awake */
       E.stillT = vm < P.sleepV && E.t > (E.lastTearT ?? E.crackT ?? E.tLand ?? 0) + 0.5 ? (E.stillT || 0) + dt : 0; if (E.stillT > 0.3) { E.shellAsleep = true; E.log.push({ t: +E.t.toFixed(4), event: 'shell asleep' }); for (const t of E.tiles) { t.V = [0, 0, 0]; t.W = [0, 0, 0]; } pointsFromTiles(true); } }
     if (E.shellAsleep && !E.sleeping) { E.t += dt; afterStep(dt); }
-    else if (!E.sleeping) { let u = ns; while (u > 0) { if (u >= 4 && !fineNow()) { E.t += 4 * hs; substep(4 * hs); u -= 4; E.nCoarse = (E.nCoarse || 0) + 1; } else { E.t += hs; substep(hs); u--; E.nFine = (E.nFine || 0) + 1; } } }
+    else if (!E.sleeping) { let u = ns; while (u > 0) { const ck = P.coarse || 4; if (u >= ck && !fineNow()) { E.t += ck * hs; substep(ck * hs); u -= ck; E.nCoarse = (E.nCoarse || 0) + 1; } else { E.t += hs; substep(hs); u--; E.nFine = (E.nFine || 0) + 1; } } }
     else E.t += dt;
     /* the white that left this frame lands under the opening (the first rush also throws out fingers of thin white) */
     const dThin = E.outThin - (E.depThin || 0), dThick = E.outThick - (E.depThick || 0);
@@ -597,14 +631,14 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     memMesh.geometry.setDrawRange(0, k / 3); memMesh.geometry.attributes.position.needsUpdate = true; if (k) { memMesh.geometry.computeVertexNormals(); memMesh.geometry.computeBoundingSphere(); }
     crackLines.geometry.setDrawRange(0, c / 3); crackLines.geometry.attributes.position.needsUpdate = true; if (c) crackLines.geometry.computeBoundingSphere();
     const Y = E.yolk; yolk.position.copy(Y.x); const sq = Y.sq || 0; yolk.scale.set(1 + 0.3 * sq, 1 - 0.26 * sq, 1 + 0.3 * sq); }
-  function frame(zoom) { if (zoom && E) { let cx = 0, cy = 0, cz = 0; for (let i = 0; i < E.n; i++) { cx += E.x[i * 3]; cy += E.x[i * 3 + 1]; cz += E.x[i * 3 + 2]; } cx /= E.n; cy /= E.n; cz /= E.n; cam.position.set(cx + 0.05, cy + 0.07, cz + 0.11); cam.lookAt(cx, cy, cz); } else { cam.position.copy(camBase); cam.lookAt(0, 0.012, 0); } renderer.render(scene, cam); }
+  function frame(zoom) { if (zoom && E) { let cx = 0, cy = 0, cz = 0; for (let i = 0; i < E.n; i++) { cx += E.x[i * 3]; cy += E.x[i * 3 + 1]; cz += E.x[i * 3 + 2]; } cx /= E.n; cy /= E.n; cz /= E.n; if (zoom === 'low') { cam.position.set(cx + 0.03, 0.006, cz + 0.13); cam.lookAt(cx, 0.012, cz); } else { cam.position.set(cx + 0.05, cy + 0.07, cz + 0.11); cam.lookAt(cx, cy, cz); } } else { cam.position.copy(camBase); cam.lookAt(0, 0.012, 0); } renderer.render(scene, cam); }
   function resize() { const w = container.clientWidth || 600, hh = container.clientHeight || w; renderer.setSize(w, hh, false); cam.aspect = w / hh; cam.updateProjectionMatrix(); }
   resize();
 
   /* what happened, in numbers: for the page, and for checking against the owner's tests */
   function report() { if (!E) return null; const torn = E.bonds.filter((b) => b.torn).length;
     const outcome = !E.cracked ? 'whole' : E.sealed ? 'cracked, membrane held' : E.yolk.free ? 'torn open' : 'torn, oozing';
-    return { outcome, lifted: E.att ? E.att.length - E.att.reduce((a, b) => a + b, 0) : 0, seed: E.seed, end_first: E.endFirst, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, cut: E.bonds.filter((b) => b.cut).length, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), yolk_burst: !!E.yolk.burst, yolk_tethers: Yt.filter((t) => !t.broke).length, liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
+    return { outcome, lifted: E.att ? E.att.length - E.att.reduce((a, b) => a + b, 0) : 0, seed: E.seed, end_first: E.endFirst, height_m: E.hgt, impact_m_s: +E.impactSpeed.toFixed(2), plates: E.plates.length, links: E.bonds.length, torn, cut: E.bonds.filter((b) => b.cut).length, peeled: E.bonds.filter((b) => b.peeled && !b.torn).length, liquid_left_ml: +(E.liq * 1e6).toFixed(1), yolk_burst: !!E.yolk.burst, yolk_tethers: Yt.filter((t) => !t.broke).length, liquid_out_ml: +(E.out * 1e6).toFixed(1), thin_out_ml: +(E.outThin * 1e6).toFixed(1), thick_out_ml: +(E.outThick * 1e6).toFixed(1), white_pieces: Wn, white_links: Wl.filter((l) => !l.broke).length, white_snapped: Wl.filter((l) => l.broke).length, white_peak_mm: +(Wn ? Math.max(...Array.from({ length: Wn }, (_, i) => WX[i * 3 + 1])) * 1000 : 0).toFixed(1), peak_exit_m_s: +(E.exitSpeed || 0).toFixed(2), yolk_out: E.yolk.free, crush: E.crush || null, t: +E.t.toFixed(2), sleeping: E.sleeping, log: E.log }; }
   /* for checking: plates passing through each other (two plates' surfaces closer than the shell is thick, away from their shared crack) */
   function overlaps() { if (!E || E.plates.length < 2) return { crossings: 0 }; const x = E.x, cellS = 0.002, grid = new Map(), plateOf = new Int32Array(E.n); E.plates.forEach((pl, k) => { for (const i of pl.idx) plateOf[i] = k; });
     const key = (a, b, c) => a * 73856093 ^ b * 19349663 ^ c * 83492791; for (let i = 0; i < E.n; i++) { const k = key(Math.floor(x[i * 3] / cellS), Math.floor(x[i * 3 + 1] / cellS), Math.floor(x[i * 3 + 2] / cellS)); (grid.get(k) || grid.set(k, []).get(k)).push(i); }
@@ -615,5 +649,5 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     return { crossings: cross }; }
   /* replay a drop exactly from a phone's debug file: same build, seed, height, landing and steps per frame */
   function replay(d) { start({ h: d.drop.h, endFirst: d.drop.end_first, seed: d.drop.seed }); for (const ns of d.frames_ns) step(0, ns); }
-  return { replay, version: VERSION, film: () => { let a = 0, b = 0; for (let k = 0; k < N * N; k++) { a += h[k]; b += hk[k]; } let cx = 0, cz = 0, mx = 0; for (let i = 0; i < Wn; i++) { cx += WX[i * 3]; cz += WX[i * 3 + 2]; } cx /= Math.max(1, Wn); cz /= Math.max(1, Wn); for (let i = 0; i < Wn; i++) mx = Math.max(mx, Math.hypot(WX[i * 3] - cx, WX[i * 3 + 2] - cz)); return { thin_ml: +(a * DX * DX * 1e6).toFixed(1), thick_film_ml: +(b * DX * DX * 1e6).toFixed(1), pieces: Wn, white_centre_mm: [+(cx * 1000).toFixed(0), +(cz * 1000).toFixed(0)], white_radius_mm: +(mx * 1000).toFixed(0), egg_centre_mm: E.tiles ? [+(E.tiles[0].X[0] * 1000).toFixed(0), +(E.tiles[0].X[2] * 1000).toFixed(0)] : null, mouth: E.mouth ? [+(E.mouth.x * 1000).toFixed(0), +(E.mouth.y * 1000).toFixed(0), +(E.mouth.z * 1000).toFixed(0)] : null }; }, debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
+  return { replay, version: VERSION, film: () => { let a = 0, b = 0; for (let k = 0; k < N * N; k++) { a += h[k]; b += hk[k]; } let cx = 0, cz = 0, mx = 0; for (let i = 0; i < Wn; i++) { cx += WX[i * 3]; cz += WX[i * 3 + 2]; } cx /= Math.max(1, Wn); cz /= Math.max(1, Wn); for (let i = 0; i < Wn; i++) mx = Math.max(mx, Math.hypot(WX[i * 3] - cx, WX[i * 3 + 2] - cz)); return { thin_ml: +(a * DX * DX * 1e6).toFixed(1), thick_film_ml: +(b * DX * DX * 1e6).toFixed(1), pieces: Wn, white_centre_mm: [+(cx * 1000).toFixed(0), +(cz * 1000).toFixed(0)], white_radius_mm: +(mx * 1000).toFixed(0), egg_centre_mm: E.tiles ? [+(E.tiles[0].X[0] * 1000).toFixed(0), +(E.tiles[0].X[2] * 1000).toFixed(0)] : null, mouth: E.mouth ? [+(E.mouth.x * 1000).toFixed(0), +(E.mouth.y * 1000).toFixed(0), +(E.mouth.z * 1000).toFixed(0)] : null }; }, whiteXYZ: () => Array.from(WX.subarray(0, Wn * 3)), whiteWho: (i) => ({ links: Wl.filter((l) => !l.broke && (l.i === i || l.j === i)).length, teth: Yt.filter((t) => t.i === i && !t.broke).length, anchor: Wanchor && Wanchor.i === i && !Wanchor.broke ? Wanchor.s : null, asleep: E.wAsleep, v: [WV[i * 3], WV[i * 3 + 1], WV[i * 3 + 2]] }), debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
 }
