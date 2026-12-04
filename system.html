@@ -28,7 +28,7 @@
   <p id="ver" style="font-size:12px;color:#7d8590"></p>
 </main>
 <script type="module">
-import { createEggSystem, VERSION } from './eggsys.js?v=13';
+import { createEggSystem, VERSION } from './eggsys.js?v=14';
 const S = createEggSystem(document.getElementById('view')); window.eggSys = S;
 const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out');
 hgt.oninput = () => hv.textContent = (+hgt.value).toFixed(2) + ' m';

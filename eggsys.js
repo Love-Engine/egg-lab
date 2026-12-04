@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 12 (2026-12-03, settles still, crushed where it lands)';
+export const VERSION = 'one-system egg, build 12.1 (2026-12-03, settles still, crushed where it lands; faster)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -66,7 +66,7 @@ export const P = {
   /* the physics always moves in the same small steps, whatever the screen's frame rate: bigger steps made the shell and membrane stiffer, so on a
      slow phone (30 frames a second) nothing tore (found by the owner, 2026-12-03). A frame does at most maxSub steps; a phone that can't keep up
      sees the moment of impact in slight slow motion rather than a different egg */
-  hStep: 1 / 1200, maxSub: 40, fineAlways: true, /* steps four times longer after the impact made the pieces shimmer against each other while settling (measured 2026-12-03: 5 to 10 times the jitter); so every step is the fine one */ whiteStep: 1 / 180, detail: 13,
+  hStep: 1 / 1200, maxSub: 40, fastVol: true, fineAlways: true, /* steps four times longer after the impact made the pieces shimmer against each other while settling (measured 2026-12-03: 5 to 10 times the jitter); so every step is the fine one */ whiteStep: 1 / 180, detail: 13,
 };
 
 function eggRadius(y) { const L = EGG_L, B = EGG_B, w = EGG_W, q = (L * L - 4 * y * y) / (L * L + 8 * w * y + 4 * w * w); return q > 0 ? B / 2 * Math.sqrt(q) : 0; }
@@ -162,6 +162,7 @@ export function createEggSystem(container) {
   function drawFluid() { for (let k = 0; k < N * N; k++) { hs[k] = h[k] + hk[k] + hy[k]; hks[k] = hk[k]; hys[k] = hy[k]; } blur(hks); blur(hs); blur(hys); for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) { const o = ((N - 1 - j) * N + i) * 4, k = j * N + i; hData[o] = THREE.DataUtils.toHalfFloat(hs[k] * 1000); hData[o + 1] = THREE.DataUtils.toHalfFloat(hks[k] * 1000); hData[o + 2] = THREE.DataUtils.toHalfFloat(hys[k] * 1000); hData[o + 3] = 0; } hTex.needsUpdate = true; }
 
   /* ---------- the egg ---------- */
+  const qd0 = +(typeof location !== 'undefined' && new URLSearchParams(location.search).get('detail')) || 0; if (qd0) P.detail = qd0; /* a lighter or finer shell to try: ?detail=N (testing what can slip on a phone) */
   const M = eggMesh(P.detail), V_REST = volumeOf(M.rest, M.tris);
   const yolk = new THREE.Mesh(new THREE.SphereGeometry(P.yolkR, 40, 28), yolkMat); yolk.castShadow = true; scene.add(yolk);
 
@@ -328,7 +329,7 @@ export function createEggSystem(container) {
     /* the membrane links: every pair of copies of one point (the plates meeting there) */
     const byOrig = new Map(); for (const [k, id] of copy) { const o = Math.floor(k / 64); (byOrig.get(o) || byOrig.set(o, []).get(o)).push(id); }
     const bonds = [], bondKey = new Map();
-    for (const [o, ids] of byOrig) { if (ids.length < 2) continue; for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const b = { a: ids[i], b: ids[j], torn: false, gap: 0, rest: P.slack, peeled: false, step: 0 }; bondKey.set(Math.min(b.a, b.b) * 1e6 + Math.max(b.a, b.b), b); bonds.push(b); } }
+    for (const [o, ids] of byOrig) { if (ids.length < 2) continue; if (P.stitchEvery > 1 && ids.length === 2 && ((o * 2654435761) >>> 0) % P.stitchEvery) continue; /* fewer stitches, each stronger (testing what can slip on a phone) */ for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++) { const b = { a: ids[i], b: ids[j], torn: false, gap: 0, rest: P.slack, peeled: false, step: 0 }; bondKey.set(Math.min(b.a, b.b) * 1e6 + Math.max(b.a, b.b), b); bonds.push(b); } }
     /* the crack lines and the strips of membrane across them: every mesh edge whose two triangles are on different plates */
     const edgeTri = new Map(); for (let t = 0; t < nT; t++) for (let c = 0; c < 3; c++) { const a = T[t * 3 + c], b = T[t * 3 + (c + 1) % 3], k = Math.min(a, b) * 1e6 + Math.max(a, b); (edgeTri.get(k) || edgeTri.set(k, []).get(k)).push(t); }
     const mem = []; for (const [k, ts] of edgeTri) { if (ts.length !== 2 || tp[ts[0]] === tp[ts[1]]) continue; let u = Math.floor(k / 1e6), v2 = k % 1e6;
@@ -440,19 +441,30 @@ export function createEggSystem(container) {
   function rotM(q) { const x = q.x, y = q.y, z = q.z, w = q.w; return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]; } /* row-major */
   function inv3(a) { const [a0, a1, a2, a3, a4, a5, a6, a7, a8] = a, c0 = a4 * a8 - a5 * a7, c1 = a5 * a6 - a3 * a8, c2 = a3 * a7 - a4 * a6, d = a0 * c0 + a1 * c1 + a2 * c2 || 1e-30;
     return [c0 / d, (a2 * a7 - a1 * a8) / d, (a1 * a5 - a2 * a4) / d, c1 / d, (a0 * a8 - a2 * a6) / d, (a2 * a3 - a0 * a5) / d, c2 / d, (a1 * a6 - a0 * a7) / d, (a0 * a4 - a1 * a3) / d]; }
-  function tileFrame(t) { const R = rotM(t.q), B = t.Ibinv; /* world inverse inertia: R Ib^-1 R^T */ const RB = [0, 0, 0, 0, 0, 0, 0, 0, 0], W = [0, 0, 0, 0, 0, 0, 0, 0, 0];
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let s = 0; for (let k = 0; k < 3; k++) s += R[i * 3 + k] * B[k * 3 + j]; RB[i * 3 + j] = s; }
-    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) { let s = 0; for (let k = 0; k < 3; k++) s += RB[i * 3 + k] * R[j * 3 + k]; W[i * 3 + j] = s; } t.R = R; t.Iw = W; }
+  function tileFrame(t) { const q = t.q, x = q.x, y = q.y, z = q.z, w = q.w; const R = t.R && t.R.length === 9 && t.R !== t.Rshared ? t.R : (t.R = new Float64Array(9)); /* written in place: no new arrays on every push */
+    R[0] = 1 - 2 * (y * y + z * z); R[1] = 2 * (x * y - z * w); R[2] = 2 * (x * z + y * w); R[3] = 2 * (x * y + z * w); R[4] = 1 - 2 * (x * x + z * z); R[5] = 2 * (y * z - x * w); R[6] = 2 * (x * z - y * w); R[7] = 2 * (y * z + x * w); R[8] = 1 - 2 * (x * x + y * y);
+    const B = t.Ibinv, RB = _RB, W = t.Iw && t.Iw.length === 9 ? t.Iw : (t.Iw = new Float64Array(9));
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) RB[i * 3 + j] = R[i * 3] * B[j] + R[i * 3 + 1] * B[3 + j] + R[i * 3 + 2] * B[6 + j];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) W[i * 3 + j] = RB[i * 3] * R[j * 3] + RB[i * 3 + 1] * R[j * 3 + 1] + RB[i * 3 + 2] * R[j * 3 + 2]; }
+  const _RB = new Float64Array(9);
   const mulI = (W, x, y, z) => [W[0] * x + W[1] * y + W[2] * z, W[3] * x + W[4] * y + W[5] * z, W[6] * x + W[7] * y + W[8] * z];
   function tileBody(t) { const pl = t.pl, I = pl.idx, Q = pl.q; let M = 0, xx = 0, yy = 0, zz = 0, xy = 0, xz = 0, yz = 0;
     for (let k = 0; k < I.length; k++) { const m = E.m[I[k]], qx = Q[k * 3], qy = Q[k * 3 + 1], qz = Q[k * 3 + 2]; M += m; xx += m * qx * qx; yy += m * qy * qy; zz += m * qz * qz; xy += m * qx * qy; xz += m * qx * qz; yz += m * qy * qz; }
-    const reg = M * 1e-8; t.M = M; t.Ibinv = inv3([yy + zz + reg, -xy, -xz, -xy, xx + zz + reg, -yz, -xz, -yz, xx + yy + reg]); }
+    let rad = 0; for (let k = 0; k < I.length; k++) rad = Math.max(rad, Q[k * 3] * Q[k * 3] + Q[k * 3 + 1] * Q[k * 3 + 1] + Q[k * 3 + 2] * Q[k * 3 + 2]); t.rad = Math.sqrt(rad); /* no point of the tile is farther than this from its centre */
+    const reg = M * 1e-8; t.M = M; t.Ibinv = inv3([yy + zz + reg, -xy, -xz, -xy, xx + zz + reg, -yz, -xz, -yz, xx + yy + reg]);
+    /* the tile's own share of the egg's volume, worked out once: for a rigid piece it is c + X . (R A) (over 6), so each step needs only its pose */
+    if (t.tri) { let c = 0, ax = 0, ay = 0, az = 0; const T3 = t.tri; for (let k = 0; k < T3.length; k += 3) { const a = T3[k] * 3, b = T3[k + 1] * 3, d = T3[k + 2] * 3, qa0 = Q[a], qa1 = Q[a + 1], qa2 = Q[a + 2], qb0 = Q[b], qb1 = Q[b + 1], qb2 = Q[b + 2], qc0 = Q[d], qc1 = Q[d + 1], qc2 = Q[d + 2];
+        const bc0 = qb1 * qc2 - qb2 * qc1, bc1 = qb2 * qc0 - qb0 * qc2, bc2 = qb0 * qc1 - qb1 * qc0; c += qa0 * bc0 + qa1 * bc1 + qa2 * bc2;
+        ax += bc0 + (qc1 * qa2 - qc2 * qa1) + (qa1 * qb2 - qa2 * qb1); ay += bc1 + (qc2 * qa0 - qc0 * qa2) + (qa2 * qb0 - qa0 * qb2); az += bc2 + (qc0 * qa1 - qc1 * qa0) + (qa0 * qb1 - qa1 * qb0); }
+      t.vc = c; t.vA = [ax, ay, az]; } }
   function tileInit(hs) { E.tiles = E.plates.map((pl) => { restOffsets(E, pl); const t = { pl, q: pl.rot.clone(), X: [0, 0, 0], V: [0, 0, 0], W: [0, 0, 0] }; tileBody(t);
       let mx = 0, my = 0, mz = 0, vx = 0, vy = 0, vz = 0; for (const i of pl.idx) { const m = E.m[i]; mx += m * E.x[i * 3]; my += m * E.x[i * 3 + 1]; mz += m * E.x[i * 3 + 2]; vx += m * E.v[i * 3]; vy += m * E.v[i * 3 + 1]; vz += m * E.v[i * 3 + 2]; }
       t.X = [mx / t.M, my / t.M, mz / t.M]; t.V = [vx / t.M, vy / t.M, vz / t.M]; tileFrame(t);
       let Lx = 0, Ly = 0, Lz = 0; for (const i of pl.idx) { const m = E.m[i], rx = E.x[i * 3] - t.X[0], ry = E.x[i * 3 + 1] - t.X[1], rz = E.x[i * 3 + 2] - t.X[2], ux = E.v[i * 3] - t.V[0], uy = E.v[i * 3 + 1] - t.V[1], uz = E.v[i * 3 + 2] - t.V[2];
         Lx += m * (ry * uz - rz * uy); Ly += m * (rz * ux - rx * uz); Lz += m * (rx * uy - ry * ux); } t.W = mulI(t.Iw, Lx, Ly, Lz); t.Xp = t.X.slice(); t.qp = t.q.clone(); return t; });
-    E.tileOf = new Int32Array(E.n); E.slot = new Int32Array(E.n); E.tiles.forEach((t, k) => t.pl.idx.forEach((i, s) => { E.tileOf[i] = k; E.slot[i] = s; })); }
+    E.tileOf = new Int32Array(E.n); E.slot = new Int32Array(E.n); E.tiles.forEach((t, k) => t.pl.idx.forEach((i, s) => { E.tileOf[i] = k; E.slot[i] = s; })); Ttiles = E.tiles; TtileOf = E.tileOf; Tslot = E.slot;
+    if (E.cracked && P.fastVol) { const lists = E.tiles.map(() => []); const T = E.tris; for (let k = 0; k < T.length; k += 3) { const ti = E.tileOf[T[k]]; if (E.tileOf[T[k + 1]] !== ti || E.tileOf[T[k + 2]] !== ti) { lists.mixed = true; continue; } lists[ti].push(E.slot[T[k]], E.slot[T[k + 1]], E.slot[T[k + 2]]); }
+      E.tiles.forEach((t, k) => { t.tri = Int32Array.from(lists[k]); tileBody(t); }); E.stripTris = E.vtris.subarray(E.tris.length); E.stripPts = Int32Array.from(new Set(E.stripTris)); } }
   /* after the liquid has drained some: the tiles are lighter, their centres move within them; position, turn and speed carry over */
   function tileRefresh() { for (const t of E.tiles) { const pl = t.pl, I = pl.idx, k0 = 0; const old = [pl.q[k0 * 3], pl.q[k0 * 3 + 1], pl.q[k0 * 3 + 2]]; restOffsets(E, pl); const nw = [pl.q[0], pl.q[1], pl.q[2]];
       const d = [old[0] - nw[0], old[1] - nw[1], old[2] - nw[2]], R = t.R || rotM(t.q); t.X[0] += R[0] * d[0] + R[1] * d[1] + R[2] * d[2]; t.X[1] += R[3] * d[0] + R[4] * d[1] + R[5] * d[2]; t.X[2] += R[6] * d[0] + R[7] * d[1] + R[8] * d[2]; tileBody(t); tileFrame(t); } }
@@ -460,8 +472,10 @@ export function createEggSystem(container) {
         const rx = R[0] * qx + R[1] * qy + R[2] * qz, ry = R[3] * qx + R[4] * qy + R[5] * qz, rz = R[6] * qx + R[7] * qy + R[8] * qz; x[i * 3] = t.X[0] + rx; x[i * 3 + 1] = t.X[1] + ry; x[i * 3 + 2] = t.X[2] + rz;
         if (vel) { v[i * 3] = t.V[0] + t.W[1] * rz - t.W[2] * ry; v[i * 3 + 1] = t.V[1] + t.W[2] * rx - t.W[0] * rz; v[i * 3 + 2] = t.V[2] + t.W[0] * ry - t.W[1] * rx; } } } E.G = x; }
   /* a point of a tile, worked out from the tile's pose when it is needed (the same sums as before, so the same bits) */
-  const pointOf = (i) => { const t = E.tiles[E.tileOf[i]], R = t.R, Q = t.pl.q, k = E.slot[i] * 3, qx = Q[k], qy = Q[k + 1], qz = Q[k + 2]; return [R[0] * qx + R[1] * qy + R[2] * qz, R[3] * qx + R[4] * qy + R[5] * qz, R[6] * qx + R[7] * qy + R[8] * qz]; };
-  const ptPos = (i) => { const t = E.tiles[E.tileOf[i]], r = pointOf(i); return [t.X[0] + r[0], t.X[1] + r[1], t.X[2] + r[2]]; };
+  let Ttiles = null, TtileOf = null, Tslot = null; /* kept outside E: E carries many fields, and reading through it in the hottest loop was a quarter of the time */
+  const pointOf = (i, o) => { const t = Ttiles[TtileOf[i]], R = t.R, Q = t.pl.q, k = Tslot[i] * 3, qx = Q[k], qy = Q[k + 1], qz = Q[k + 2]; o = o || new Float64Array(3); o[0] = R[0] * qx + R[1] * qy + R[2] * qz; o[1] = R[3] * qx + R[4] * qy + R[5] * qz; o[2] = R[6] * qx + R[7] * qy + R[8] * qz; return o; };
+  const ptPos = (i, o) => { const t = Ttiles[TtileOf[i]]; o = pointOf(i, o); o[0] += t.X[0]; o[1] += t.X[1]; o[2] += t.X[2]; return o; };
+  const sA = new Float64Array(3), sB = new Float64Array(3), sC = new Float64Array(3), sD = new Float64Array(3); /* scratch, so the hot loops make no garbage */
   function genW(t, r, nx, ny, nz) { const cx = r[1] * nz - r[2] * ny, cy = r[2] * nx - r[0] * nz, cz = r[0] * ny - r[1] * nx, a = mulI(t.Iw, cx, cy, cz); return 1 / t.M + cx * a[0] + cy * a[1] + cz * a[2]; }
   function push(t, r, px, py, pz) { t.X[0] += px / t.M; t.X[1] += py / t.M; t.X[2] += pz / t.M; const a = mulI(t.Iw, r[1] * pz - r[2] * py, r[2] * px - r[0] * pz, r[0] * py - r[1] * px);
     _q.set(a[0], a[1], a[2], 0).multiply(t.q); t.q.x += 0.5 * _q.x; t.q.y += 0.5 * _q.y; t.q.z += 0.5 * _q.z; t.q.w += 0.5 * _q.w; t.q.normalize(); tileFrame(t); }
@@ -474,21 +488,21 @@ export function createEggSystem(container) {
   function tilesVelocities(hs) { for (const t of E.tiles) { t.V = [(t.X[0] - t.Xp[0]) / hs, (t.X[1] - t.Xp[1]) / hs, (t.X[2] - t.Xp[2]) / hs]; const dq = t.q.clone().multiply(t.qp.clone().invert()); const s = dq.w < 0 ? -2 / hs : 2 / hs; t.W = [dq.x * s, dq.y * s, dq.z * s]; t.pl.rot.copy(t.q); } pointsFromTiles(true); }
 
   /* stitches of membrane between neighbouring tiles: a slack strap (no push back), peeling longer when pulled hard */
-  function seamsT(hs) { const x = E.x, cap = P.peelF * hs * hs;
-    for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const pa = ptPos(b.a), pc = ptPos(b.b), dx = pa[0] - pc[0], dy = pa[1] - pc[1], dz = pa[2] - pc[2], d = Math.hypot(dx, dy, dz);
-      const C = d - b.rest; if (C <= 0 || d < 1e-12) continue; const nx = dx / d, ny = dy / d, nz = dz / d, ra = pointOf(b.b === b.a ? b.a : b.a), rb = pointOf(b.b), wa = genW(ta, ra, nx, ny, nz), wb = genW(tb, rb, nx, ny, nz);
+  function seamsT(hs) { const x = E.x, cap = P.peelF * (P.stitchEvery || 1) * hs * hs;
+    for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const ra = pointOf(b.a, sC), rb = pointOf(b.b, sD), dx = (ta.X[0] + ra[0]) - (tb.X[0] + rb[0]), dy = (ta.X[1] + ra[1]) - (tb.X[1] + rb[1]), dz = (ta.X[2] + ra[2]) - (tb.X[2] + rb[2]), d = Math.hypot(dx, dy, dz); /* each point's offset worked out once */
+      const C = d - b.rest; if (C <= 0 || d < 1e-12) continue; const nx = dx / d, ny = dy / d, nz = dz / d, wa = genW(ta, ra, nx, ny, nz), wb = genW(tb, rb, nx, ny, nz);
       let dl = -C / (wa + wb); if (-dl > cap) { dl = -cap; b.rest = Math.max(b.rest, d - cap * (wa + wb)); b.peeled = true; }
       push(ta, ra, dl * nx, dl * ny, dl * nz); push(tb, rb, -dl * nx, -dl * ny, -dl * nz); }
     /* edges butt: across the shell, neighbouring tile edges can't pass each other by more than the shell is thick. Holding them takes force; where it
        would take more than the membrane's puncture strength, the edge is driven through and cuts it (a slice along that seam) */
-    const capC = P.cutF * hs * hs, nr = new THREE.Vector3();
-    for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const a = b.a * 3, pa = ptPos(b.a), pc = ptPos(b.b);
+    const capC = P.cutF * (P.stitchEvery || 1) * hs * hs, nr = new THREE.Vector3();
+    for (const b of E.bonds) { if (b.torn) continue; const ta = E.tiles[E.tileOf[b.a]], tb = E.tiles[E.tileOf[b.b]]; if (ta === tb) continue; const a = b.a * 3, ra = pointOf(b.a, sC), rb = pointOf(b.b, sD), pa = sA, pc = sB; pa[0] = ta.X[0] + ra[0]; pa[1] = ta.X[1] + ra[1]; pa[2] = ta.X[2] + ra[2]; pc[0] = tb.X[0] + rb[0]; pc[1] = tb.X[1] + rb[1]; pc[2] = tb.X[2] + rb[2];
       nr.set(E.rn[a], E.rn[a + 1], E.rn[a + 2]).applyQuaternion(ta.q); const st0 = (pa[0] - pc[0]) * nr.x + (pa[1] - pc[1]) * nr.y + (pa[2] - pc[2]) * nr.z; if (b.st0 === undefined) b.st0 = E.crushPlates && (E.crushPlates.has(E.plateOf[b.a]) || E.crushPlates.has(E.plateOf[b.b])) ? st0 : 0; const st = st0 - b.st0, ex = Math.abs(st) - P.shellT;
-      if (ex <= 0) { b.push = 0; continue; } const sg = -Math.sign(st), ra = pointOf(b.a), rb = pointOf(b.b), wa = genW(ta, ra, nr.x, nr.y, nr.z), wb = genW(tb, rb, nr.x, nr.y, nr.z);
+      if (ex <= 0) { b.push = 0; continue; } const sg = -Math.sign(st), wa = genW(ta, ra, nr.x, nr.y, nr.z), wb = genW(tb, rb, nr.x, nr.y, nr.z);
       let dl = ex / (wa + wb); if (dl > capC) { dl = capC; b.push = (b.push || 0) + hs / P.iters; if (b.push > 0.001) { b.torn = true; b.cut = true; b.tT = E.t; E.cutNow = (E.cutNow || 0) + 1; continue; } } else b.push = 0;
       push(ta, ra, sg * dl * nr.x, sg * dl * nr.y, sg * dl * nr.z); push(tb, rb, -sg * dl * nr.x, -sg * dl * nr.y, -sg * dl * nr.z); } }
   /* the floor: points below it are put back on it, through their tile; the slate grips (static friction) */
-  function floorT() { for (const t of E.tiles) { const I = t.pl.idx, Q = t.pl.q;
+  function floorT() { for (const t of E.tiles) { if (t.X[1] > t.rad) continue; /* nowhere near the floor: nothing to do (and nothing missed) */ const I = t.pl.idx, Q = t.pl.q;
       for (let pass = 0; pass < 3; pass++) { const R = t.R; let lo = 0, j = -1, kj = -1; for (let k = 0; k < I.length; k++) { const y = t.X[1] + R[3] * Q[k * 3] + R[4] * Q[k * 3 + 1] + R[5] * Q[k * 3 + 2]; if (y < lo) { lo = y; j = I[k]; kj = k; } } if (j < 0) break;
         const r = pointOf(j), w = genW(t, r, 0, 1, 0), dl = -lo / w; push(t, r, 0, dl, 0);
         /* friction: undo the slide of that point since the step began, up to what the grip allows */ const Rp = rotM(t.qp), qx = Q[kj * 3], qy = Q[kj * 3 + 1], qz = Q[kj * 3 + 2], p2 = ptPos(j);
@@ -496,14 +510,28 @@ export function createEggSystem(container) {
         if (sl > 1e-9) { const r2 = pointOf(j), wt = genW(t, r2, sx / sl, 0, sz / sl), f = Math.min(sl, P.grip * -lo) / wt; push(t, r2, -f * sx / sl, 0, -f * sz / sl); } } } }
   /* the liquid inside: one volume, pushing on every tile through its mass and inertia */
   let gradT = new Float64Array(0);
-  function volumeT(hs) { pointsFromTiles(false); const x = E.x, T = E.vtris, n = E.n; if (gradT.length !== n * 3) gradT = new Float64Array(n * 3); gradT.fill(0); let V = 0;
+  let FTf = null, Xbuf = null;
+  function volumeFast() { /* the same volume and push as below, from each tile's pose plus the membrane strips across the cracks */
+    let V = 0; if (!FTf || FTf.length !== E.tiles.length) FTf = E.tiles.map(() => new Float64Array(6));
+    for (let k = 0; k < E.tiles.length; k++) { const t = E.tiles[k], R = t.R, A = t.vA, X = t.X, f = FTf[k];
+      const ra0 = R[0] * A[0] + R[1] * A[1] + R[2] * A[2], ra1 = R[3] * A[0] + R[4] * A[1] + R[5] * A[2], ra2 = R[6] * A[0] + R[7] * A[1] + R[8] * A[2];
+      V += t.vc + X[0] * ra0 + X[1] * ra1 + X[2] * ra2; f[0] = ra0 / 6; f[1] = ra1 / 6; f[2] = ra2 / 6; f[3] = (ra1 * X[2] - ra2 * X[1]) / 6; f[4] = (ra2 * X[0] - ra0 * X[2]) / 6; f[5] = (ra0 * X[1] - ra1 * X[0]) / 6; }
+    const S = E.stripTris, x = E.x, U = E.stripPts; Xbuf = x; for (let q = 0; q < U.length; q++) { const i = U[q], p = ptPos(i, sA); x[i * 3] = p[0]; x[i * 3 + 1] = p[1]; x[i * 3 + 2] = p[2]; }
+    for (let q = 0; q < S.length; q += 3) { const ia = S[q], ib = S[q + 1], ic = S[q + 2], a = ia * 3, b = ib * 3, c = ic * 3;
+      const b0 = x[b + 1] * x[c + 2] - x[b + 2] * x[c + 1], b1 = x[b + 2] * x[c] - x[b] * x[c + 2], b2 = x[b] * x[c + 1] - x[b + 1] * x[c]; V += x[a] * b0 + x[a + 1] * b1 + x[a + 2] * b2;
+      volAdd(ia, b0, b1, b2); volAdd(ib, x[c + 1] * x[a + 2] - x[c + 2] * x[a + 1], x[c + 2] * x[a] - x[c] * x[a + 2], x[c] * x[a + 1] - x[c + 1] * x[a]); volAdd(ic, x[a + 1] * x[b + 2] - x[a + 2] * x[b + 1], x[a + 2] * x[b] - x[a] * x[b + 2], x[a] * x[b + 1] - x[a + 1] * x[b]); }
+    return [V / 6, FTf]; }
+  function volAdd(i, gx, gy, gz) { const x = Xbuf, k = TtileOf[i], t = Ttiles[k], f = FTf[k], rx = x[i * 3] - t.X[0], ry = x[i * 3 + 1] - t.X[1], rz = x[i * 3 + 2] - t.X[2]; gx /= 6; gy /= 6; gz /= 6;
+    f[0] += gx; f[1] += gy; f[2] += gz; f[3] += ry * gz - rz * gy; f[4] += rz * gx - rx * gz; f[5] += rx * gy - ry * gx; }
+  function volumeT(hs) { if (P.fastVol && E.stripTris && E.tiles[0].vA) { const [V, FT] = volumeFast(); return volumeApply(hs, V, FT); } pointsFromTiles(false); const x = E.x, T = E.vtris, n = E.n; if (gradT.length !== n * 3) gradT = new Float64Array(n * 3); gradT.fill(0); let V = 0;
     for (let t = 0; t < T.length; t += 3) { const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3;
       const b0 = x[b + 1] * x[c + 2] - x[b + 2] * x[c + 1], b1 = x[b + 2] * x[c] - x[b] * x[c + 2], b2 = x[b] * x[c + 1] - x[b + 1] * x[c]; V += x[a] * b0 + x[a + 1] * b1 + x[a + 2] * b2;
       gradT[a] += b0; gradT[a + 1] += b1; gradT[a + 2] += b2; gradT[b] += x[c + 1] * x[a + 2] - x[c + 2] * x[a + 1]; gradT[b + 1] += x[c + 2] * x[a] - x[c] * x[a + 2]; gradT[b + 2] += x[c] * x[a + 1] - x[c + 1] * x[a];
       gradT[c] += x[a + 1] * x[b + 2] - x[a + 2] * x[b + 1]; gradT[c + 1] += x[a + 2] * x[b] - x[a] * x[b + 2]; gradT[c + 2] += x[a] * x[b + 1] - x[a + 1] * x[b]; }
-    V /= 6; E.V = V; const C = V - E.V0; if (!E.sealed && C > 0) { E.pressure = 0; return; }
-    const FT = E.tiles.map((t) => { let fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0; for (const i of t.pl.idx) { const gx = gradT[i * 3] / 6, gy = gradT[i * 3 + 1] / 6, gz = gradT[i * 3 + 2] / 6, rx = x[i * 3] - t.X[0], ry = x[i * 3 + 1] - t.X[1], rz = x[i * 3 + 2] - t.X[2];
+    V /= 6; const FT = E.tiles.map((t) => { let fx = 0, fy = 0, fz = 0, tx = 0, ty = 0, tz = 0; for (const i of t.pl.idx) { const gx = gradT[i * 3] / 6, gy = gradT[i * 3 + 1] / 6, gz = gradT[i * 3 + 2] / 6, rx = x[i * 3] - t.X[0], ry = x[i * 3 + 1] - t.X[1], rz = x[i * 3 + 2] - t.X[2];
         fx += gx; fy += gy; fz += gz; tx += ry * gz - rz * gy; ty += rz * gx - rx * gz; tz += rx * gy - ry * gx; } return [fx, fy, fz, tx, ty, tz]; });
+    return volumeApply(hs, V, FT); }
+  function volumeApply(hs, V, FT) { E.V = V; const C = V - E.V0; if (!E.sealed && C > 0) { E.pressure = 0; return; }
     let den = 0; E.tiles.forEach((t, k) => { const f = FT[k], a = mulI(t.Iw, f[3], f[4], f[5]); den += (f[0] * f[0] + f[1] * f[1] + f[2] * f[2]) / t.M + f[3] * a[0] + f[4] * a[1] + f[5] * a[2]; });
     if (den <= 0) return; let lam = -C / den;
     if (!E.sealed && C < 0 && E.mouthArea > 0) { const k = P.cd * E.mouthArea * Math.sqrt(2 / RHO), s = (-k + Math.sqrt(k * k + 4 * den * -C)) / (2 * den); lam = s * s;
@@ -513,7 +541,7 @@ export function createEggSystem(container) {
       _q.set(lam * a[0], lam * a[1], lam * a[2], 0).multiply(t.q); t.q.x += 0.5 * _q.x; t.q.y += 0.5 * _q.y; t.q.z += 0.5 * _q.z; t.q.w += 0.5 * _q.w; t.q.normalize(); tileFrame(t); }); }
   /* the yolk against the inside of the shell */
   function yolkT() { const Y = E.yolk, x = E.x, sq = Y.sq || 0, ax = P.yolkR * (1 + 0.3 * sq) + 0.0006, ay = P.yolkR * (1 - 0.26 * sq) + 0.0006, wy = 1 / P.yolkMass;
-    for (const t of E.tiles) { let worst = -1, wu = 1; const R = t.R, Q = t.pl.q, I = t.pl.idx; for (let k = 0; k < I.length; k++) { const i = I[k], dx = t.X[0] + R[0] * Q[k * 3] + R[1] * Q[k * 3 + 1] + R[2] * Q[k * 3 + 2] - Y.x.x, dy = t.X[1] + R[3] * Q[k * 3] + R[4] * Q[k * 3 + 1] + R[5] * Q[k * 3 + 2] - Y.x.y, dz = t.X[2] + R[6] * Q[k * 3] + R[7] * Q[k * 3 + 1] + R[8] * Q[k * 3 + 2] - Y.x.z, u = Math.sqrt((dx * dx + dz * dz) / (ax * ax) + dy * dy / (ay * ay)); if (u < wu) { wu = u; worst = i; } }
+    const yr = Math.max(ax, ay); for (const t of E.tiles) { if (Math.hypot(t.X[0] - Y.x.x, t.X[1] - Y.x.y, t.X[2] - Y.x.z) > yr + t.rad) continue; /* no point of it can be touching the yolk */ let worst = -1, wu = 1; const R = t.R, Q = t.pl.q, I = t.pl.idx; for (let k = 0; k < I.length; k++) { const i = I[k], dx = t.X[0] + R[0] * Q[k * 3] + R[1] * Q[k * 3 + 1] + R[2] * Q[k * 3 + 2] - Y.x.x, dy = t.X[1] + R[3] * Q[k * 3] + R[4] * Q[k * 3 + 1] + R[5] * Q[k * 3 + 2] - Y.x.y, dz = t.X[2] + R[6] * Q[k * 3] + R[7] * Q[k * 3 + 1] + R[8] * Q[k * 3 + 2] - Y.x.z, u = Math.sqrt((dx * dx + dz * dz) / (ax * ax) + dy * dy / (ay * ay)); if (u < wu) { wu = u; worst = i; } }
       if (worst < 0) continue; const i = worst, pw = ptPos(i), dx = pw[0] - Y.x.x, dy = pw[1] - Y.x.y, dz = pw[2] - Y.x.z, d = Math.hypot(dx, dy, dz) || 1e-9, pen = d * (1 / Math.max(wu, 1e-6) - 1), nx = dx / d, ny = dy / d, nz = dz / d;
       const r = pointOf(i), wt = genW(t, r, nx, ny, nz), s = pen / (wt + wy); push(t, r, s * nx, s * ny, s * nz); Y.x.x -= nx * s * wy; Y.x.y -= ny * s * wy; Y.x.z -= nz * s * wy; }
     const yb = P.yolkR * (1 - 0.26 * (Y.sq || 0)) + (Y.free ? Math.max(0, hAt(Y.x.x, Y.x.z)) * 0.5 : 0); if (Y.x.y < yb) { /* inside the shell it rests on the shell, not on white outside */ Y.x.y = yb; Y.x.x = Y.p.x + (Y.x.x - Y.p.x) * 0.6; Y.x.z = Y.p.z + (Y.x.z - Y.p.z) * 0.6; } }
@@ -593,7 +621,7 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     if (E.tiles && (E.cracked || E.touched) && !E.shellAsleep) { let vm = 0, mt = 0; for (const t of E.tiles) { vm += t.M * (Math.hypot(...t.V) + 0.02 * Math.hypot(...t.W)); mt += t.M; } vm /= mt; /* the shell's average motion by mass: a jittering speck can't keep the egg awake */
       E.stillT = vm < P.sleepV && E.t > (E.lastTearT ?? E.crackT ?? E.tLand ?? 0) + 0.5 ? (E.stillT || 0) + dt : 0; if (E.stillT > 0.3) { E.shellAsleep = true; E.log.push({ t: +E.t.toFixed(4), event: 'shell asleep' }); for (const t of E.tiles) { t.V = [0, 0, 0]; t.W = [0, 0, 0]; } pointsFromTiles(true); } }
     if (E.shellAsleep && !E.sleeping) { E.t += dt; afterStep(dt); }
-    else if (!E.sleeping) { let u = ns; while (u > 0) { const ck = P.coarse || 4; if (u >= ck && !fineNow()) { E.t += ck * hs; substep(ck * hs); u -= ck; E.nCoarse = (E.nCoarse || 0) + 1; } else { E.t += hs; substep(hs); u--; E.nFine = (E.nFine || 0) + 1; } } }
+    else if (!E.sleeping) { const _t0 = performance.now(); let u = ns; while (u > 0) { const ck = P.coarse || 4; if (u >= ck && !fineNow()) { E.t += ck * hs; substep(ck * hs); u -= ck; E.nCoarse = (E.nCoarse || 0) + 1; } else { E.t += hs; substep(hs); u--; E.nFine = (E.nFine || 0) + 1; } } E.tSub = (E.tSub || 0) + performance.now() - _t0; }
     else E.t += dt;
     /* the white that left this frame lands under the opening (the first rush also throws out fingers of thin white) */
     const dThin = E.outThin - (E.depThin || 0), dThick = E.outThick - (E.depThick || 0);
@@ -606,13 +634,13 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     /* the liquid's share of each particle's mass leaves with it */
     const f = Math.min(1, E.liq / E.liq0); for (let i = 0; i < E.n; i++) { E.m[i] = E.ms[i] + E.ml[i] * f; E.w[i] = 1 / E.m[i]; }
     if (E.tiles && Math.abs(f - (E.lastF ?? 1)) > 0.02) { tileRefresh(); E.lastF = f; }
-    flow(dt); whiteStep(dt); whiteDraw(); drawFluid();
+    { const _a = performance.now(); flow(dt); const _b = performance.now(); whiteStep(dt); const _c = performance.now(); whiteDraw(); drawFluid(); const _d = performance.now(); E.tFlow = (E.tFlow || 0) + _b - _a; E.tWhite = (E.tWhite || 0) + _c - _b; E.tDraw = (E.tDraw || 0) + _d - _c; }
     let n = 0; const mm = new THREE.Matrix4(); for (const q of E.drops) { if (!q.live) continue; q.v.y -= G * dt; q.p.addScaledVector(q.v, dt); if (q.p.y <= 0) { q.live = false; deposit(q.p.x, q.p.z, 4.2 * q.r ** 3, 0.003); continue; } mm.compose(q.p, new THREE.Quaternion(), new THREE.Vector3(q.r, q.r, q.r)); drops.setMatrixAt(n++, mm); } drops.count = n; drops.instanceMatrix.needsUpdate = true;
     { const Y = E.yolk; if (Y.free && Y.x.y < P.yolkR * 1.05) Y.sq = Math.min(1, (Y.sq || 0) + dt / 0.3); } /* a yolk out on the floor slumps over a few tenths of a second */
     /* rest once everything has stopped */
     let vmax = 0; for (let i = 0; i < E.n * 3; i++) vmax = Math.max(vmax, Math.abs(E.v[i])); E.vmax = vmax;
     E.still = vmax < 0.003 && E.yolk.v.length() < 0.003 ? E.still + dt : 0; if (E.still > 0.4 && E.t > 0.5) E.sleeping = true;
-    sync(); }
+    { const _a = performance.now(); sync(); E.tSync = (E.tSync || 0) + performance.now() - _a; } }
 
   /* ---------- drawing ---------- */
   function buildMeshes() { for (const o of [outer, inner, memMesh, crackLines]) if (o) { scene.remove(o); o.geometry.dispose(); }
@@ -649,5 +677,5 @@ if (b.torn) { const wt = Math.max(d, P.leakW); area += M.edge * wt * 0.5; mw += 
     return { crossings: cross }; }
   /* replay a drop exactly from a phone's debug file: same build, seed, height, landing and steps per frame */
   function replay(d) { start({ h: d.drop.h, endFirst: d.drop.end_first, seed: d.drop.seed }); for (const ns of d.frames_ns) step(0, ns); }
-  return { replay, version: VERSION, film: () => { let a = 0, b = 0; for (let k = 0; k < N * N; k++) { a += h[k]; b += hk[k]; } let cx = 0, cz = 0, mx = 0; for (let i = 0; i < Wn; i++) { cx += WX[i * 3]; cz += WX[i * 3 + 2]; } cx /= Math.max(1, Wn); cz /= Math.max(1, Wn); for (let i = 0; i < Wn; i++) mx = Math.max(mx, Math.hypot(WX[i * 3] - cx, WX[i * 3 + 2] - cz)); return { thin_ml: +(a * DX * DX * 1e6).toFixed(1), thick_film_ml: +(b * DX * DX * 1e6).toFixed(1), pieces: Wn, white_centre_mm: [+(cx * 1000).toFixed(0), +(cz * 1000).toFixed(0)], white_radius_mm: +(mx * 1000).toFixed(0), egg_centre_mm: E.tiles ? [+(E.tiles[0].X[0] * 1000).toFixed(0), +(E.tiles[0].X[2] * 1000).toFixed(0)] : null, mouth: E.mouth ? [+(E.mouth.x * 1000).toFixed(0), +(E.mouth.y * 1000).toFixed(0), +(E.mouth.z * 1000).toFixed(0)] : null }; }, whiteXYZ: () => Array.from(WX.subarray(0, Wn * 3)), whiteWho: (i) => ({ links: Wl.filter((l) => !l.broke && (l.i === i || l.j === i)).length, teth: Yt.filter((t) => t.i === i && !t.broke).length, anchor: Wanchor && Wanchor.i === i && !Wanchor.broke ? Wanchor.s : null, asleep: E.wAsleep, v: [WV[i * 3], WV[i * 3 + 1], WV[i * 3 + 2]] }), debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
+  return { replay, version: VERSION, film: () => { let a = 0, b = 0; for (let k = 0; k < N * N; k++) { a += h[k]; b += hk[k]; } let cx = 0, cz = 0, mx = 0; for (let i = 0; i < Wn; i++) { cx += WX[i * 3]; cz += WX[i * 3 + 2]; } cx /= Math.max(1, Wn); cz /= Math.max(1, Wn); for (let i = 0; i < Wn; i++) mx = Math.max(mx, Math.hypot(WX[i * 3] - cx, WX[i * 3 + 2] - cz)); return { thin_ml: +(a * DX * DX * 1e6).toFixed(1), thick_film_ml: +(b * DX * DX * 1e6).toFixed(1), pieces: Wn, white_centre_mm: [+(cx * 1000).toFixed(0), +(cz * 1000).toFixed(0)], white_radius_mm: +(mx * 1000).toFixed(0), egg_centre_mm: E.tiles ? [+(E.tiles[0].X[0] * 1000).toFixed(0), +(E.tiles[0].X[2] * 1000).toFixed(0)] : null, mouth: E.mouth ? [+(E.mouth.x * 1000).toFixed(0), +(E.mouth.y * 1000).toFixed(0), +(E.mouth.z * 1000).toFixed(0)] : null }; }, volCheck: () => { const [Vf, Ff] = volumeFast(); const F0 = Ff.map((f) => Array.from(f)); pointsFromTiles(false); const x = E.x, T = E.vtris; const g = new Float64Array(E.n * 3); let V = 0; for (let t = 0; t < T.length; t += 3) { const a = T[t] * 3, b = T[t + 1] * 3, c = T[t + 2] * 3; const b0 = x[b + 1] * x[c + 2] - x[b + 2] * x[c + 1], b1 = x[b + 2] * x[c] - x[b] * x[c + 2], b2 = x[b] * x[c + 1] - x[b + 1] * x[c]; V += x[a] * b0 + x[a + 1] * b1 + x[a + 2] * b2; g[a] += b0; g[a + 1] += b1; g[a + 2] += b2; g[b] += x[c + 1] * x[a + 2] - x[c + 2] * x[a + 1]; g[b + 1] += x[c + 2] * x[a] - x[c] * x[a + 2]; g[b + 2] += x[c] * x[a + 1] - x[c + 1] * x[a]; g[c] += x[a + 1] * x[b + 2] - x[a + 2] * x[b + 1]; g[c + 1] += x[a + 2] * x[b] - x[a] * x[b + 2]; g[c + 2] += x[a] * x[b + 1] - x[a + 1] * x[b]; } let err = 0, mag = 0; E.tiles.forEach((t, k) => { let f = [0, 0, 0, 0, 0, 0]; for (const i of t.pl.idx) { const gx = g[i * 3] / 6, gy = g[i * 3 + 1] / 6, gz = g[i * 3 + 2] / 6, rx = x[i * 3] - t.X[0], ry = x[i * 3 + 1] - t.X[1], rz = x[i * 3 + 2] - t.X[2]; f[0] += gx; f[1] += gy; f[2] += gz; f[3] += ry * gz - rz * gy; f[4] += rz * gx - rx * gz; f[5] += rx * gy - ry * gx; } for (let j = 0; j < 6; j++) { err = Math.max(err, Math.abs(f[j] - F0[k][j])); mag = Math.max(mag, Math.abs(f[j])); } }); return { Vfast: Vf, Vold: V / 6, gradErr: err, gradMag: mag }; }, whiteXYZ: () => Array.from(WX.subarray(0, Wn * 3)), whiteWho: (i) => ({ links: Wl.filter((l) => !l.broke && (l.i === i || l.j === i)).length, teth: Yt.filter((t) => t.i === i && !t.broke).length, anchor: Wanchor && Wanchor.i === i && !Wanchor.broke ? Wanchor.s : null, asleep: E.wAsleep, v: [WV[i * 3], WV[i * 3 + 1], WV[i * 3 + 2]] }), debug: () => { let y = 0; for (let i = 0; i < Wn; i++) y += Wk[i]; return { yolkPieces: y, pieces: Wn, color: !!whiteBits.instanceColor, drawn: whiteBits.count, vc: whiteMat.vertexColors, cols: Array.from(whiteBits.instanceColor.array.slice(0, 12)).map((v) => +v.toFixed(2)), hideShell: () => { outer.visible = inner.visible = memMesh.visible = crackLines.visible = false; } }; }, start, step, frame, resize, report, overlaps, state: () => E, params: P, canvas: renderer.domElement, dispose: () => { renderer.dispose(); container.innerHTML = ''; } };
 }
