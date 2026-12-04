@@ -28,28 +28,76 @@
   <p id="ver" style="font-size:12px;color:#7d8590"></p>
 </main>
 <script type="module">
-import { createEggSystem, VERSION } from './eggsys.js?v=14';
+import { createEggSystem, VERSION } from './eggsys.js?v=15';
+import * as THREE from 'three';
 const S = createEggSystem(document.getElementById('view')); window.eggSys = S;
-const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out');
-hgt.oninput = () => hv.textContent = (+hgt.value).toFixed(2) + ' m';
-let loop = 0, land, perf = null;
-function drop(endFirst) { S.start({ h: +hgt.value, endFirst }); const id = ++loop; let last = performance.now(); perf = { dts: [], work: [], t0: performance.now() }; document.getElementById('share').disabled = true;
-  const tick = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); show(); perf.work.push(performance.now() - w0); if (S.report().impact_m_s > 0) document.getElementById('share').disabled = false; const rr = S.report(); if (rr.t < 4 || (!rr.sleeping && rr.t < 8)) requestAnimationFrame(tick); else { show(true); document.getElementById('share').disabled = false; } };
-  requestAnimationFrame(tick); }
-function show() { const r = S.report(); if (!r) return; const words = { 'whole': 'It survived, whole.', 'cracked, membrane held': 'Cracked, and the membrane held it together.', 'torn, oozing': 'The membrane tore: it is oozing.', 'torn open': 'Torn open: the yolk came out.' };
-  out.innerHTML = `<b>${words[r.outcome]}</b><br>hit at ${r.impact_m_s} m/s · ${r.plates} shell plates · ${r.torn} of ${r.links} membrane links torn · ${r.liquid_out_ml} ml out`; }
+const hgt = document.getElementById('hgt'), hv = document.getElementById('hv'), out = document.getElementById('out'), shareBtn = document.getElementById('share');
+const FRAME_NS = 40, FRAME_S = FRAME_NS * S.params.hStep; /* each worked-out frame is 1/30 s of the egg */
+if (new URLSearchParams(location.search).has('norender')) { const f = S.frame; S.frame = () => {}; S.frameReal = f; } /* testing only: the work without the drawing */
+const LIVE_ONLY = new URLSearchParams(location.search).has('live'); /* ?live: the old way, worked out as it is shown */
+/* ---------- the drop worked out ahead (build 13) ----------
+   While you look at the page, the next plain drop at this height is being worked out in small slices. Press Drop and the egg is lifted to its
+   height and held, teetering, until enough is ready that it will play straight through at full speed; then it falls. */
+let buf = null, mode = 'idle', frozen = null, anim = null, play = null, perf = null, shareData = null, debounce = 0;
+const words = { 'whole': 'It survived, whole.', 'cracked, membrane held': 'Cracked, and the membrane held it together.', 'torn, oozing': 'The membrane tore: it is oozing.', 'torn open': 'Torn open: the yolk came out.' };
+function newBuffer(variant) { const h = +hgt.value, seed = (Math.random() * 0xffffff) | 1; S.start({ h, endFirst: variant === 'end' ? true : variant === 'side' ? false : undefined, seed });
+  buf = { key: h + '|' + variant, frames: [], done: false, pose: S.startPose(), simT: 0, wall: 0, inFrame: false }; pump(); }
+function bufferEnd(E) { return E.sleeping || E.t > 6 || buf.frames.length >= 300 || (E.shellAsleep && E.t > (E.crackT ?? E.tLand ?? 0) + 0.4); }
+function computeSlice(budget) { if (!buf || buf.done) return; const t0 = performance.now(), until = t0 + budget;
+  while (performance.now() < until && !buf.done) { if (!buf.inFrame) { S.frameBegin(0, FRAME_NS); buf.inFrame = true; }
+    if (S.frameRun(until - performance.now())) { S.frameEnd(); buf.inFrame = false; buf.frames.push(S.snap()); buf.simT = buf.frames.length * FRAME_S; if (bufferEnd(S.state())) buf.done = true; } }
+  buf.wall += performance.now() - t0; }
+/* the work runs in short slices between frames, using whatever time the screen leaves free (not a fixed share of each frame) */
+const ch = new MessageChannel(); let pumping = false; ch.port1.onmessage = () => { pumping = false; if (!buf || buf.done || mode === 'live' || mode === 'oldlive') return; computeSlice(8); dirty = true; pump(); };
+function pump() { if (!pumping && buf && !buf.done) { pumping = true; ch.port2.postMessage(0); } } let dirty = false;
+/* how far ahead the work must be before the fall can start and still play through: the rest must be done before playback catches up */
+function readyToFall(now) { if (buf.done) return true; const E = S.state(), p = buf.pose, fallT = (Math.sqrt(p.vy * p.vy + 2 * 9.81 * p.show) + p.vy) / 9.81;
+  const endT = E.cracked ? E.crackT + 1.3 : fallT + 1.3, rate = buf.simT / Math.max(0.05, (now - anim.t0) / 1000); /* egg seconds worked out per second, as this phone is doing it now */
+  return buf.simT >= endT * Math.max(0, 1 - rate) + 0.15; }
+const ease = (u) => u < 0 ? 0 : u > 1 ? 1 : u * u * (3 - 2 * u);
+/* the egg on the page: lifted a little and held, rocking more as the work comes in; when ready it is swept up out of view and falls from its
+   height (lower drops are let go from where they are held). Hand-over to the worked-out drop is at its first frame: same place, turn and speed */
+function animPose(now) { const A = anim, p = buf.pose, R = S.restPose(), t = (now - A.t0) / 1000, yRel = p.y + (p.h - p.show), yHold = Math.min(p.y, R.y + 0.03), yTop = Math.min(yRel, 0.34);
+  const lift = ease(t / 0.5), q = R.q.clone().slerp(p.q, lift); let y = R.y + (yHold - R.y) * lift;
+  if (A.goT0) { const tg = (now - A.goT0) / 1000; if (yHold >= p.y - 1e-6) return null; /* a low drop: let go right where it is held */
+    if (tg < 0.22) { y = yHold + (yTop - yHold) * ease(tg / 0.22); return { y, q }; } /* swept up out of view */
+    const tf = tg - 0.22, v0 = Math.sqrt(2 * 9.81 * Math.max(0, yRel - yTop)); y = yTop - v0 * tf - 4.905 * tf * tf; return y <= p.y ? null : { y, q }; }
+  if (t > 0.5) { const prog = buf.done ? 1 : Math.min(1, buf.simT / 1.2), w = Math.sin((t - 0.5) * 6.5) * (0.05 + 0.13 * prog); /* rocking a little more as the work comes in */
+    q.premultiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0.35).normalize(), w)); }
+  return { y, q }; }
+function press(variant) { if (LIVE_ONLY) return dropLive(variant); const now = performance.now(); if (!buf || buf.used || buf.key !== (+hgt.value) + '|' + variant) newBuffer(variant); /* the drop worked out while you looked is used if it is the one asked for */ buf.used = true; mode = 'anim'; anim = { t0: now }; play = null; frozen = null; shareBtn.disabled = true; out.textContent = '…'; perf = { dts: [], work: [], t0: now, last: now }; }
+function tick(now) { const w0 = performance.now(); if (perf) { perf.dts.push(now - perf.last); perf.last = now; }
+  if (mode === 'idle') { const R = S.restPose(); S.showProxy({ y: R.y, q: R.q }); }
+  else if (mode === 'frozen') { if (dirty) { S.showSnap(frozen); dirty = false; } }
+  else if (mode === 'anim') { if (!anim.goT0 && now - anim.t0 > 550 && readyToFall(now)) anim.goT0 = now; const pose = animPose(now); if (pose) S.showProxy(pose); else { mode = 'play'; play = { t0: now, k: -1 }; } }
+  if (mode === 'play') { let k = Math.floor((now - play.t0) / 1000 / FRAME_S);
+    if (k >= buf.frames.length) { if (buf.done) { mode = 'live'; S.showLive(); perf.liveFrom = buf.frames.length; } else { k = buf.frames.length - 1; play.t0 = now - (k + 0.999) * FRAME_S * 1000; play.stalls = (play.stalls || 0) + 1; } } /* caught up: hold, and go on from here */
+    if (mode === 'play' && k !== play.k && k >= 0) { S.showSnap(buf.frames[k]); play.k = k; if (S.state().crackT !== undefined && buf.frames[k].t > S.state().crackT) shareBtn.disabled = false; } }
+  if (mode === 'live') { S.step(Math.min(0.033, (perf.dts[perf.dts.length - 1] || 16) / 1000)); const rr = S.report(); showOutcome(rr); shareBtn.disabled = false;
+    if (!(rr.t < 4 || (!rr.sleeping && rr.t < 8))) finish(); }
+  S.frame(); if (perf && mode !== 'idle' && mode !== 'frozen') perf.work.push(performance.now() - w0); requestAnimationFrame(tick); }
+function finish() { const r = S.report(), E = S.state(); showOutcome(r); shareData = { r, frames: E.frames.slice(), perf: summary(), stalls: play ? play.stalls || 0 : 0 }; frozen = S.snap(); mode = 'frozen'; buf = null; perf = null;
+  setTimeout(() => { if (mode === 'frozen' && !buf) newBuffer('drop'); }, 600); }
+function showOutcome(r) { if (!r) return; out.innerHTML = `<b>${words[r.outcome]}</b><br>hit at ${r.impact_m_s} m/s · ${r.plates} shell plates · ${r.torn} of ${r.links} membrane links torn · ${r.liquid_out_ml} ml out`; }
 function stats(a) { const b = [...a].sort((x, y) => x - y); return { n: b.length, mean_ms: +(b.reduce((s, v) => s + v, 0) / Math.max(1, b.length)).toFixed(1), p50_ms: +(b[Math.floor(b.length / 2)] || 0).toFixed(1), p95_ms: +(b[Math.floor(b.length * 0.95)] || 0).toFixed(1), max_ms: +(b[b.length - 1] || 0).toFixed(1) }; }
-document.getElementById('share').onclick = async () => { const r = S.report(), E = S.state(); if (!r || !perf) return; const wall = (performance.now() - perf.t0) / 1000;
+function summary() { if (!perf) return null; const wall = (performance.now() - perf.t0) / 1000, r = S.report(); return { frame_gap: stats(perf.dts.slice(1)), work_per_frame: stats(perf.work), sim_seconds: r.t, wall_seconds: +wall.toFixed(2), wait_before_fall_s: anim && anim.goT0 ? +((anim.goT0 - anim.t0) / 1000).toFixed(2) : null, stalls: play ? play.stalls || 0 : 0, worked_ahead: !LIVE_ONLY }; }
+/* the old way, kept to compare: worked out as it is shown */
+let loop = 0; function dropLive(endFirst) { endFirst = endFirst === 'end' ? true : endFirst === 'side' ? false : undefined; mode = 'oldlive'; S.start({ h: +hgt.value, endFirst }); S.showLive(); const id = ++loop; let last = performance.now(); perf = { dts: [], work: [], t0: performance.now(), last }; shareBtn.disabled = true;
+  const t2 = (now) => { if (id !== loop) return; const w0 = performance.now(); perf.dts.push(now - last); S.step(Math.min(0.033, (now - last) / 1000)); last = now; S.frame(); perf.work.push(performance.now() - w0); const rr = S.report(); if (rr.impact_m_s > 0) shareBtn.disabled = false; if (rr.t < 4 || (!rr.sleeping && rr.t < 8)) requestAnimationFrame(t2); else { showOutcome(rr); shareData = { r: rr, frames: S.state().frames.slice(), perf: summary() }; shareBtn.disabled = false; } };
+  requestAnimationFrame(t2); }
+shareBtn.onclick = async () => { const sd = shareData || (S.report() && { r: S.report(), frames: S.state().frames.slice(), perf: summary() }); if (!sd) return; const r = sd.r;
   const d = { kind: 'egg-lab one-system drop debug', build: S.version, when: new Date().toISOString(),
     device: { ua: navigator.userAgent, screen: [screen.width, screen.height], dpr: window.devicePixelRatio, cores: navigator.hardwareConcurrency || null },
-    drop: { h: r.height_m, end_first: r.end_first, seed: r.seed }, perf: { frame_gap: stats(perf.dts.slice(1)), work_per_frame: stats(perf.work), sim_seconds: r.t, wall_seconds: +wall.toFixed(2), sim_speed: +(r.t / wall).toFixed(2) },
-    report: r, frames_ns: E.frames };
+    drop: { h: r.height_m, end_first: r.end_first, seed: r.seed }, perf: sd.perf, report: r, frames_ns: sd.frames };
   const name = `egg-drop-${r.seed}.txt`, text = JSON.stringify(d), file = new File([text], name, { type: 'text/plain' }), msg = document.getElementById('sharemsg'); const box = document.getElementById('dbgtext'); box.value = text; box.style.display = 'block'; /* Android shares plain-text files; the box is there to copy by hand if all else fails */
   try { if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: 'Egg Lab drop ' + r.seed }); msg.textContent = 'Shared.'; return; } } catch (e) { if (e.name === 'AbortError') return; }
   const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = name; document.body.appendChild(a); a.click(); a.remove(); try { await navigator.clipboard.writeText(text); msg.textContent = 'Saved ' + name + ' and copied it: paste or attach it in the chat.'; } catch (e) { msg.textContent = 'Saved ' + name + ': attach it in the chat.'; } };
-document.getElementById('go').onclick = () => drop(undefined);
-document.getElementById('end').onclick = () => drop(true);
-document.getElementById('side').onclick = () => drop(false);
-S.start({ h: 0.5 }); S.frame(); document.getElementById('ver').textContent = VERSION;
+hgt.oninput = () => { hv.textContent = (+hgt.value).toFixed(2) + ' m'; if (mode === 'idle' || mode === 'frozen') { clearTimeout(debounce); debounce = setTimeout(() => { if (mode === 'idle' || mode === 'frozen') newBuffer('drop'); }, 250); } };
+document.getElementById('go').onclick = () => press('drop');
+document.getElementById('end').onclick = () => press('end');
+document.getElementById('side').onclick = () => press('side');
+document.getElementById('ver').textContent = VERSION + (LIVE_ONLY ? ' (worked out as shown)' : ' · worked out ahead');
+if (LIVE_ONLY) { S.start({ h: 0.5 }); S.showLive(); S.frame(); } else { newBuffer('drop'); requestAnimationFrame(tick); }
+window.eggPage = { get mode() { return mode; }, get buf() { return buf; }, get anim() { return anim; }, get play() { return play; }, press, summary: () => shareData && shareData.perf, shared: () => shareData };
 </script>
 </body></html>

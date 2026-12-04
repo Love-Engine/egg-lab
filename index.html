@@ -184,7 +184,7 @@ const V = {
     <p class="small soft">How high</p><div class="seg">${hs.map(([v, t]) => `<button aria-pressed="${(S.dropH || 1) === v}" data-droph="${v}">${t}</button>`).join('')}</div>
     <div class="seg" style="margin-top:8px">${[['raw', 'Raw egg'], ['boiled', 'Hard-boiled']].map(([k, t]) => `<button aria-pressed="${(S.eggKind || 'raw') === k}" data-eggkind="${k}">${t}</button>`).join('')}<button aria-pressed="${!!S.slowmo}" data-act="slowmo">Slow motion</button></div>
     <button class="btn" data-act="dropgo" style="background:var(--yolk);color:#15191e">Drop it</button>
-    <a class="btn" href="./system.html?v=14" style="display:block;text-align:center;text-decoration:none;margin-top:8px">New, to try: the egg as one system (shell on a membrane, full of liquid)</a>
+    <a class="btn" href="./system.html?v=15" style="display:block;text-align:center;text-decoration:none;margin-top:8px">New, to try: the egg as one system (shell on a membrane, full of liquid)</a>
     <div class="note small"><b>The physics, small</b>, from the efficiency engine's egg: the shell cracks on a hard floor from a few centimetres. The membrane under it usually holds the broken egg together, so it crumples and oozes; only a hard blow tears it apart (your squeeze tests showed every broken egg staying in one or two pieces). the yolk's sac bursts past about 30 cm; the spilled white spreads fast, then oozes, to a film about 3 mm thick. The engine marks the 6 cm and 30 cm figures as choices, not measurements, and a real drop is how they get checked.</div>`; },
   life() { const L = S.life;
     if (!L) return `${top('choose', 'An egg of your own')}<h1>An egg of your own</h1>
