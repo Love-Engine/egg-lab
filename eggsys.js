@@ -14,7 +14,7 @@ import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 const G = 9.81, EGG_L = 0.057, EGG_B = 0.044, EGG_W = 0.003;
 const NU = 0.0116 / 1134.1, RHO = 1034; /* egg white viscosity from the engine's Melange egg_white; density of the contents ASSUMED */
 const N = 64, EXT = 0.26, DX = EXT / N, H_CAP = 0.004, NU_THICK = NU * 25, THICK_SHARE = 0.6;
-export const VERSION = 'one-system egg, build 13.1 (2026-12-03, rolls off a counter while the drop is worked out)';
+export const VERSION = 'one-system egg, build 13.2 (2026-12-03, rolls off a counter; membrane a little weaker)';
 export const P = {
   mass: 0.058,          /* a large egg, kg (ASSUMED) */
   shellShare: 0.11,     /* shell and membrane, share of the mass (ASSUMED) */
@@ -28,9 +28,9 @@ export const P = {
   memStretch: 1.15,     /* the skin stretches this much at most before it holds (ASSUMED) */
   slack: 0.001,         /* stitches between broken tiles start with this much give: the membrane is flexible, so tiles can hinge a little before it pulls (ASSUMED) */             /* the membrane starts taut and stuck to the shell (it carries the pressure); gaps open only by peeling, and a gap once opened is never pulled shut */
   shellT: 0.0004,       /* shell thickness: neighbouring tile edges can't pass each other by more than this, m (ASSUMED) */
-  cutF: 0.3,            /* an edge driven past its neighbour harder than this, per stitch, cuts the membrane there, N (ASSUMED; picked by a sweep of 0.05-1.5 N over 10 cm to 1.5 m drops, 2026-12-03) */
+  cutF: 0.24,           /* an edge driven past its neighbour harder than this, per stitch, cuts the membrane there, N (ASSUMED; picked by a sweep of 0.05-1.5 N over 10 cm to 1.5 m drops, 2026-12-03, then made a little weaker at the owner's eye: 0.3 -> 0.24, 20:47) */
   cutStep: 0.0008,      /* a tile's edge driven this far past its neighbour's, across the shell, and held there 2 ms, cuts the skin along that seam, m (ASSUMED: two shell thicknesses) */
-  peelF: 0.1,           /* force at which the membrane peels away from the shell's edge instead of holding, N per link (ASSUMED) */
+  peelF: 0.08,          /* force at which the membrane peels away from the shell's edge instead of holding, N per link (ASSUMED; 0.1 -> 0.08 with cutF, 2026-12-03 20:47) */
   tearGap: 0.02,        /* stretched across a gap this far, it tears even without a cut, m (ASSUMED) */
   leakW: 0.0005,        /* a torn spot still leaks through the crack over it when the plates close back: the width it leaks through, m (ASSUMED) */
   /* crumple (the owner, 2026-12-03 18:44): the end that hits doesn't just crack, it is crushed. In the first millisecond the shell there breaks into
